@@ -38,7 +38,7 @@
   <button id="btn-fire" type="button">DISPARAR</button>
   <div id="lobby">
     <h1>CS HOME // AR</h1>
-    <p>Alvos fixos no espaço em 360°. Gire o corpo para varrer o cenário e volte ao mesmo ponto para acertar com a mira central.</p>
+    <p>Alvos ancorados no ambiente em 360°. Gire o corpo para o drone sair do quadro e volte ao mesmo ponto para acertar.</p>
     <button id="btn-start" type="button">INICIAR COMBATE</button>
     <div id="status"></div>
   </div>
@@ -85,13 +85,14 @@
     }
     droneSprite.img.onload = () => { droneSprite.loaded = true; droneSprite.error = false; droneSprite.cleanedCanvas = buildCleanedDroneCanvas(droneSprite.img); };
     droneSprite.img.onerror = () => { droneSprite.loaded = false; droneSprite.error = true; };
-    droneSprite.img.src = "./drone1.png?v=7";
+    droneSprite.img.src = "./drone1.png?v=8";
 
     const cam = {
       yaw: 0, pitch: 0,
       targetYaw: 0, targetPitch: 0,
-      gyroEvents: 0, motionEvents: 0,
-      lastMotionTime: 0,
+      baseYaw: null, basePitch: null,
+      lastRawYaw: null,
+      orientEvents: 0,
       sensorMode: "NONE",
       fovX: 76 * DEG2RAD, fovY: 50 * DEG2RAD
     };
@@ -105,11 +106,11 @@
     function createDrones(count = 2) {
       return Array.from({ length: count }, (_, i) => ({
         id: i + 1, hp: 220, maxHp: 220,
-        anchorYaw: i === 0 ? 0.28 : wrapAngle(Math.PI),
+        anchorYaw: i === 0 ? 0.32 : wrapAngle(Math.PI),
         anchorPitch: i === 0 ? 0.02 : -0.02,
-        yaw: i === 0 ? 0.28 : wrapAngle(Math.PI),
+        yaw: i === 0 ? 0.32 : wrapAngle(Math.PI),
         pitch: i === 0 ? 0.02 : -0.02,
-        phase: i * 1.6, speed: 0.35, patrolYaw: 0.04, patrolPitch: 0.02,
+        phase: i * 1.6, speed: 0.25, patrolYaw: 0.02, patrolPitch: 0.01,
         distance: 5.5 + i * 1.1, radius: 52, hitFlash: 0, respawnAt: 0
       }));
     }
@@ -132,37 +133,35 @@
       return angle * DEG2RAD;
     }
 
-    // Giroscópio instantâneo (evita travamento por bússola magnética em galpão metálico)
-    function handleMotion(e) {
-      if (!state.running || !e.rotationRate) return;
-      const now = performance.now();
-      const dt = cam.lastMotionTime ? Math.min(0.08, (now - cam.lastMotionTime) / 1000) : 0.016;
-      cam.lastMotionTime = now;
-
-      const alphaRate = (e.rotationRate.alpha || 0) * DEG2RAD;
-      const betaRate  = (e.rotationRate.beta  || 0) * DEG2RAD;
-      const gammaRate = (e.rotationRate.gamma || 0) * DEG2RAD;
+    function handleOrientation(e) {
+      if (!state.running) return;
+      const hasCompass = typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading);
+      if (!hasCompass && (e.alpha === null || Number.isNaN(e.alpha))) return;
 
       const orient = getScreenAngleRad();
+      const rawYaw = hasCompass
+        ? wrapAngle((e.webkitCompassHeading * DEG2RAD) + orient)
+        : wrapAngle((e.alpha * DEG2RAD) + orient);
+
+      const beta = (e.beta ?? 90) * DEG2RAD;
+      const gamma = (e.gamma ?? 0) * DEG2RAD;
       const isLandscape = Math.abs(Math.sin(orient)) > 0.5;
-      const yawRate = isLandscape ? betaRate : alphaRate;
-      const pitchRate = isLandscape ? -alphaRate : betaRate;
+      const rawPitch = isLandscape ? gamma : (beta - Math.PI * 0.5);
 
-      if (Math.abs(yawRate) > 0.015) {
-        cam.targetYaw = wrapAngle(cam.targetYaw - yawRate * dt);
+      if (cam.baseYaw === null) {
+        cam.baseYaw = rawYaw;
+        cam.basePitch = rawPitch;
+        cam.lastRawYaw = rawYaw;
       }
-      if (Math.abs(pitchRate) > 0.015) {
-        cam.targetPitch = Math.max(-0.85, Math.min(0.85, cam.targetPitch + pitchRate * dt));
-      }
-      cam.motionEvents += 1;
-      cam.sensorMode = "GYRO_RATE";
-    }
 
-    function handleOrientation(e) {
-      if (!state.running || cam.motionEvents > 5) return;
-      if (e.alpha === null) return;
-      cam.gyroEvents += 1;
-      cam.sensorMode = "ORIENT_FALLBACK";
+      // Usa delta contínuo para evitar salto de 360° da bússola em ambientes metálicos
+      const stepYaw = wrapAngle(rawYaw - cam.lastRawYaw);
+      cam.lastRawYaw = rawYaw;
+
+      cam.targetYaw = wrapAngle(cam.targetYaw + stepYaw);
+      cam.targetPitch = Math.max(-0.85, Math.min(0.85, rawPitch - cam.basePitch));
+      cam.orientEvents += 1;
+      cam.sensorMode = hasCompass ? "COMPASS" : (e.absolute ? "ABS" : "REL");
     }
 
     async function initCameraAndSensors() {
@@ -175,16 +174,15 @@
       } catch (_) { statusEl.textContent = "Câmara indisponível; usando fundo tático."; }
 
       const reqOrient = DeviceOrientationEvent?.requestPermission;
-      const reqMotion = DeviceMotionEvent?.requestPermission;
       if (typeof reqOrient === "function") {
-        try { if (await reqOrient() === "granted") window.addEventListener("deviceorientation", handleOrientation, true); } catch (_) {}
+        try {
+          if (await reqOrient() === "granted") {
+            window.addEventListener("deviceorientation", handleOrientation, true);
+          }
+        } catch (_) {}
       } else {
+        window.addEventListener("deviceorientationabsolute", handleOrientation, true);
         window.addEventListener("deviceorientation", handleOrientation, true);
-      }
-      if (typeof reqMotion === "function") {
-        try { if (await reqMotion() === "granted") window.addEventListener("devicemotion", handleMotion, true); } catch (_) {}
-      } else {
-        window.addEventListener("devicemotion", handleMotion, true);
       }
     }
 
@@ -193,12 +191,20 @@
       if (!state.dragging || !state.running) return;
       const dx = e.clientX - state.lastPointerX, dy = e.clientY - state.lastPointerY;
       state.lastPointerX = e.clientX; state.lastPointerY = e.clientY;
-      cam.targetYaw = wrapAngle(cam.targetYaw - dx * 0.005);
+      cam.targetYaw = wrapAngle(cam.targetYaw + dx * 0.005);
       cam.targetPitch = Math.max(-0.85, Math.min(0.85, cam.targetPitch + dy * 0.005));
     });
     window.addEventListener("pointerup", () => { state.dragging = false; });
 
-    btnCalib.addEventListener("click", () => { cam.targetYaw = 0; cam.targetPitch = 0; cam.yaw = 0; cam.pitch = 0; cam.lastMotionTime = 0; });
+    btnCalib.addEventListener("click", () => {
+      cam.baseYaw = null;
+      cam.basePitch = null;
+      cam.lastRawYaw = null;
+      cam.targetYaw = 0;
+      cam.targetPitch = 0;
+      cam.yaw = 0;
+      cam.pitch = 0;
+    });
     btnDebug.addEventListener("click", () => { state.debug = !state.debug; btnDebug.textContent = `DEBUG: ${state.debug ? "ON" : "OFF"}`; });
 
     function getSpriteMetrics(drone, proj) {
@@ -328,9 +334,9 @@
         const dYaw0 = (wrapAngle(d0.yaw - cam.yaw) / DEG2RAD).toFixed(1);
         const camDeg = (cam.yaw / DEG2RAD).toFixed(1);
         const spriteTag = droneSprite.error ? "ERR" : (droneSprite.loaded ? "OK" : "LOAD");
-        ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(12, h - 58, 460, 44);
+        ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(12, h - 58, 470, 44);
         ctx.fillStyle = "#9effa9"; ctx.font = "12px monospace";
-        ctx.fillText(`cam:${camDeg}° dYaw0:${dYaw0}° mode:${cam.sensorMode} m:${cam.motionEvents} sprite:${spriteTag}`, 20, h - 32);
+        ctx.fillText(`cam:${camDeg}° dYaw0:${dYaw0}° mode:${cam.sensorMode} ev:${cam.orientEvents} sprite:${spriteTag}`, 20, h - 32);
       }
       statsEl.textContent = `WREISS | PTS: ${state.score} | VISÍVEIS: ${visibleCount}/${state.drones.length} | ${state.ammo}/${state.maxAmmo}`;
       requestAnimationFrame(loop);
