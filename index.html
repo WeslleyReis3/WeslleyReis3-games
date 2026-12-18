@@ -18,10 +18,16 @@
 
     #hud { position: fixed; inset: 0; z-index: 4; display: none; pointer-events: none; }
     .hud-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-    .panel { background: rgba(10, 16, 26, 0.76); border: 1px solid rgba(140, 210, 255, 0.28); border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
-    .hud-actions { display: flex; gap: 8px; pointer-events: auto; }
-    button { background: rgba(16, 28, 44, 0.92); color: #f2f6ff; border: 1px solid rgba(140, 210, 255, 0.45); border-radius: 8px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .panel { background: rgba(10, 16, 26, 0.78); border: 1px solid rgba(140, 210, 255, 0.28); border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
+    .hud-actions { display: flex; gap: 8px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; }
+    button { background: rgba(16, 28, 44, 0.92); color: #f2f6ff; border: 1px solid rgba(140, 210, 255, 0.45); border-radius: 8px; padding: 9px 12px; font-weight: 700; font-size: 12px; cursor: pointer; }
     button:active { transform: scale(0.96); }
+
+    #target-lock {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(255, 190, 11, 0.16); border: 1px solid #ffbe0b; color: #ffe680;
+      padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; display: none;
+    }
 
     .hp-bar { position: fixed; left: 16px; top: 50%; transform: translateY(-50%); width: 8px; height: 170px; background: rgba(255,255,255,0.18); border-radius: 6px; overflow: hidden; }
     .hp-fill { position: absolute; bottom: 0; width: 100%; height: 100%; background: linear-gradient(to top, #ff3b3b, #ffffff); transition: height 120ms linear; }
@@ -33,7 +39,7 @@
     #wave-banner, #match-banner {
       position: fixed; top: 20%; left: 50%; transform: translate(-50%, -50%);
       font-size: 22px; font-weight: 900; letter-spacing: 2px; padding: 10px 22px;
-      background: rgba(8, 14, 24, 0.88); border: 1px solid rgba(130, 200, 255, 0.45);
+      background: rgba(8, 14, 24, 0.9); border: 1px solid rgba(130, 200, 255, 0.45);
       border-radius: 10px; opacity: 0; transition: opacity 220ms ease; text-align: center;
     }
     #match-banner { top: 44%; z-index: 9; pointer-events: auto; display: none; opacity: 1; }
@@ -71,7 +77,7 @@
 
     #lan-setup {
       display: none; flex-direction: column; gap: 10px; width: 100%; max-width: 360px;
-      background: rgba(9, 16, 28, 0.9); border: 1px solid rgba(130, 200, 255, 0.35);
+      background: rgba(9, 16, 28, 0.92); border: 1px solid rgba(130, 200, 255, 0.35);
       border-radius: 12px; padding: 16px;
     }
     #lan-setup input {
@@ -81,8 +87,10 @@
     .lan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .btn-create { background: #1e88e5; border-color: #82c7ff; }
     .btn-join { background: #2e7d32; border-color: #81c784; }
-    #status { font-size: 12px; color: #b7d6f6; min-height: 18px; text-align: center; }
+    #status { font-size: 12px; color: #b7d6f6; min-height: 18px; text-align: center; max-width: 420px; }
   </style>
+  <!-- PeerJS conecta aparelhos diferentes (ex: celular + notebook) pela mesma sala sem servidor próprio -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
   <video id="video" playsinline muted autoplay></video>
@@ -93,11 +101,13 @@
     <div class="hud-top">
       <div class="panel" id="stats">SOLO | W1 | PTS: 0 | 17/17</div>
       <div class="hud-actions">
+        <button id="btn-align" type="button" style="display:none;">ALINHAR RIVAL</button>
         <button id="btn-calib" type="button">CALIBRAR</button>
         <button id="btn-debug" type="button">DEBUG: OFF</button>
         <button id="btn-exit" type="button">MODOS</button>
       </div>
     </div>
+    <div id="target-lock">ALVO: -</div>
     <div class="hp-bar"><div class="hp-fill" id="hp-fill"></div></div>
     <div class="ammo-bar" id="ammo-bar"></div>
     <div id="wave-banner">WAVE 1</div>
@@ -118,7 +128,7 @@
     <h1>CHOOSE MODE</h1>
     <div class="modes">
       <div class="mode-card solo" id="pick-solo">
-        <div class="mode-art"><img src="./drone1.png?v=11" alt="Solo Drone" /></div>
+        <div class="mode-art"><img src="./drone1.png?v=12" alt="Solo Drone" /></div>
         <div class="mode-title">SOLO</div>
       </div>
       <div class="mode-card lan" id="pick-lan">
@@ -131,7 +141,7 @@
       <label style="font-size:12px;color:#b7d6f6;">Seu nome</label>
       <input id="player-name" type="text" placeholder="Ex: Weslley" maxlength="16" />
 
-      <label style="font-size:12px;color:#b7d6f6;">Código da sala (criar ou inserir)</label>
+      <label style="font-size:12px;color:#b7d6f6;">Código da sala</label>
       <input id="lan-code" type="text" placeholder="Ex: GALPAO1" maxlength="12" style="text-transform:uppercase;" />
 
       <div class="lan-actions">
@@ -160,6 +170,7 @@
     const vignette = document.getElementById("damage-vignette");
     const hud = document.getElementById("hud");
     const statsEl = document.getElementById("stats");
+    const targetLockEl = document.getElementById("target-lock");
     const hpFill = document.getElementById("hp-fill");
     const ammoBar = document.getElementById("ammo-bar");
     const waveBanner = document.getElementById("wave-banner");
@@ -173,6 +184,7 @@
     const playerNameInput = document.getElementById("player-name");
     const lanCodeInput = document.getElementById("lan-code");
 
+    const btnAlign = document.getElementById("btn-align");
     const btnAim = document.getElementById("btn-aim");
     const btnReload = document.getElementById("btn-reload");
     const btnFire = document.getElementById("btn-fire");
@@ -211,7 +223,7 @@
     }
     droneSprite.img.onload = () => { droneSprite.loaded = true; droneSprite.cleaned = cleanWhiteBg(droneSprite.img); };
     droneSprite.img.onerror = () => { droneSprite.error = true; };
-    droneSprite.img.src = "./drone1.png?v=11";
+    droneSprite.img.src = "./drone1.png?v=12";
 
     const cam = {
       yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0,
@@ -248,37 +260,101 @@
       lastX: 0,
       lastY: 0,
       targets: [],
-      lanPlayers: {} // { [id]: { id, name, yaw, pitch, hits, hp, lastSeen } }
+      lanPlayers: {}, // { [id]: { id, name, yaw, pitch, hits, hp, lastSeen, virtualYaw, virtualPitch } }
+      lockedRival: null
     };
 
-    // Camada de transporte LAN (pronta para ligar WebRTC/WebSocket; usa BroadcastChannel em abas locais)
+    // Rede P2P (PeerJS entre aparelhos diferentes) + BroadcastChannel (mesmo navegador)
     const LAN_BUS = {
-      channel: null,
-      connect(code) {
+      peer: null,
+      conns: new Map(),
+      bc: null,
+      netStatus: "OFF",
+      roomPeerId(code) { return "CSHOME-ROOM-" + code.replace(/[^A-Z0-9]/g, ""); },
+      connect(code, isHost) {
         this.disconnect();
         if ("BroadcastChannel" in window) {
-          this.channel = new BroadcastChannel("CS_HOME_LAN_" + code);
-          this.channel.onmessage = (ev) => handleLanMessage(ev.data);
+          this.bc = new BroadcastChannel("CS_HOME_LAN_" + code);
+          this.bc.onmessage = (ev) => handleLanMessage(ev.data);
         }
+        if (typeof Peer === "undefined") { this.netStatus = "BC_ONLY"; return; }
+
+        const hostId = this.roomPeerId(code);
+        const myPeerId = isHost ? hostId : undefined;
+        this.peer = new Peer(myPeerId, { debug: 0 });
+        this.netStatus = "INIT";
+
+        this.peer.on("open", () => {
+          this.netStatus = isHost ? "HOST_READY" : "CLIENT_READY";
+          if (!isHost) this.connectToPeer(hostId);
+        });
+        this.peer.on("connection", (conn) => this.setupConn(conn));
+        this.peer.on("error", () => {
+          if (!isHost && this.netStatus === "INIT") {
+            // Se o código já existia ou caiu, tenta conectar ao host
+            this.connectToPeer(hostId);
+          } else {
+            this.netStatus = "BC_ONLY";
+          }
+        });
+      },
+      connectToPeer(targetPeerId) {
+        if (!this.peer || this.conns.has(targetPeerId)) return;
+        const conn = this.peer.connect(targetPeerId, { reliable: true });
+        this.setupConn(conn);
+      },
+      setupConn(conn) {
+        conn.on("open", () => {
+          this.conns.set(conn.peer, conn);
+          this.netStatus = "LINKED:" + this.conns.size;
+          this.send({
+            type: "HELLO",
+            roomCode: state.roomCode,
+            senderId: state.playerId,
+            name: state.playerName,
+            peerId: this.peer.id
+          });
+        });
+        conn.on("data", (data) => handleLanMessage(data));
+        conn.on("close", () => {
+          this.conns.delete(conn.peer);
+          this.netStatus = this.conns.size ? "LINKED:" + this.conns.size : "WAIT_PEER";
+        });
       },
       send(payload) {
-        if (this.channel) this.channel.postMessage(payload);
+        if (this.bc) this.bc.postMessage(payload);
+        this.conns.forEach((conn) => {
+          if (conn.open) conn.send(payload);
+        });
       },
       disconnect() {
-        if (this.channel) { this.channel.close(); this.channel = null; }
+        this.conns.forEach((c) => c.close());
+        this.conns.clear();
+        if (this.peer) { this.peer.destroy(); this.peer = null; }
+        if (this.bc) { this.bc.close(); this.bc = null; }
+        this.netStatus = "OFF";
       }
     };
 
     function handleLanMessage(msg) {
       if (!msg || msg.senderId === state.playerId || msg.roomCode !== state.roomCode) return;
-      if (msg.type === "STATE") {
+
+      if (msg.type === "HELLO" && msg.peerId && LAN_BUS.peer && msg.peerId !== LAN_BUS.peer.id) {
+        LAN_BUS.connectToPeer(msg.peerId);
+      }
+
+      if (msg.type === "STATE" || msg.type === "HELLO") {
+        const prev = state.lanPlayers[msg.senderId];
         state.lanPlayers[msg.senderId] = {
           id: msg.senderId,
-          name: msg.name,
-          yaw: msg.yaw,
-          pitch: msg.pitch,
-          hits: msg.hits,
-          hp: msg.hp,
+          name: msg.name || "Jogador",
+          yaw: msg.yaw ?? prev?.yaw ?? 0,
+          pitch: msg.pitch ?? prev?.pitch ?? 0,
+          // Posição relativa na arena para quem olha para o rival
+          virtualYaw: prev?.virtualYaw ?? 0,
+          virtualPitch: prev?.virtualPitch ?? 0,
+          hits: msg.hits ?? prev?.hits ?? 0,
+          hp: msg.hp ?? prev?.hp ?? 100,
           lastSeen: performance.now()
         };
       } else if (msg.type === "HIT_YOU" && msg.targetId === state.playerId) {
@@ -301,16 +377,9 @@
     }
 
     function resetMatchState() {
-      state.matchOver = false;
-      state.myHits = 0;
-      state.score = 0;
-      state.killsInWave = 0;
-      state.wave = 1;
-      state.hp = state.maxHp;
-      state.ammo = MAX_AMMO;
-      state.reloading = false;
-      reloadAlert.style.display = "none";
-      matchBanner.style.display = "none";
+      state.matchOver = false; state.myHits = 0; state.score = 0; state.killsInWave = 0;
+      state.wave = 1; state.hp = state.maxHp; state.ammo = MAX_AMMO; state.reloading = false;
+      reloadAlert.style.display = "none"; matchBanner.style.display = "none";
       Object.values(state.lanPlayers).forEach((p) => { p.hits = 0; p.hp = 100; });
       initTargets();
     }
@@ -324,34 +393,17 @@
     function spawnSoloDrone(id) {
       const sectorYaw = wrapAngle((id * 1.15) - 0.55);
       return {
-        id,
-        kind: "DRONE",
-        hp: 180,
-        maxHp: 180,
-        anchorYaw: sectorYaw,
-        anchorPitch: (Math.random() - 0.5) * 0.14,
-        yaw: sectorYaw,
-        pitch: 0,
-        distance: 6.5 - (state.wave % 3) * 0.9,
-        speed: 0.55 + state.wave * 0.12,
-        phase: id * 1.4,
-        radius: 56,
-        hitFlash: 0,
-        attackCooldown: 2.0 + Math.random() * 2.0,
-        falling: false,
-        fallVel: 0,
-        fallOffsetY: 0,
-        deadAt: 0
+        id, hp: 180, maxHp: 180, anchorYaw: sectorYaw, anchorPitch: (Math.random() - 0.5) * 0.14,
+        yaw: sectorYaw, pitch: 0, distance: 6.5 - (state.wave % 3) * 0.9,
+        speed: 0.55 + state.wave * 0.12, phase: id * 1.4, radius: 56, hitFlash: 0,
+        attackCooldown: 2.0 + Math.random() * 2.0, falling: false, fallVel: 0, fallOffsetY: 0, deadAt: 0
       };
     }
 
     function initTargets() {
-      if (state.mode === "SOLO") {
-        const count = Math.min(4, 2 + Math.floor(state.wave / 2));
-        state.targets = Array.from({ length: count }, (_, i) => spawnSoloDrone(i + 1));
-      } else {
-        state.targets = [];
-      }
+      state.targets = state.mode === "SOLO"
+        ? Array.from({ length: Math.min(4, 2 + Math.floor(state.wave / 2)) }, (_, i) => spawnSoloDrone(i + 1))
+        : [];
     }
 
     function resize() {
@@ -413,9 +465,7 @@
     async function initCamera() {
       try {
         if (navigator.mediaDevices?.getUserMedia) {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" } }, audio: false
-          });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
           video.srcObject = stream;
           video.style.display = "block";
         }
@@ -442,6 +492,11 @@
       };
     }
 
+    function getLockedRival(now) {
+      const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 12000);
+      return rivals[0] || null;
+    }
+
     function fire() {
       if (!state.running || state.reloading || state.matchOver) return;
       if (state.ammo <= 0) { startReload(); return; }
@@ -451,27 +506,17 @@
 
       if (state.mode === "LAN") {
         const rivals = Object.values(state.lanPlayers)
-          .map((p) => ({ p, proj: projectWorldEntity(p.yaw, p.pitch, 5.2, 0, w, h) }))
+          .map((p) => ({ p, proj: projectWorldEntity(p.virtualYaw, p.virtualPitch, 5.2, 0, w, h) }))
           .filter((item) => item.proj.visible)
           .sort((a, b) => Math.hypot(a.proj.x - cx, a.proj.y - cy) - Math.hypot(b.proj.x - cx, b.proj.y - cy));
 
-        const hit = rivals.find((item) => Math.hypot(item.proj.x - cx, item.proj.y - cy) <= 78 * item.proj.scale);
+        const hit = rivals.find((item) => Math.hypot(item.proj.x - cx, item.proj.y - cy) <= 92 * item.proj.scale);
         if (hit) {
           state.myHits += 1;
           state.hitMarker = 1;
-          LAN_BUS.send({
-            type: "HIT_YOU",
-            roomCode: state.roomCode,
-            senderId: state.playerId,
-            targetId: hit.p.id
-          });
+          LAN_BUS.send({ type: "HIT_YOU", roomCode: state.roomCode, senderId: state.playerId, targetId: hit.p.id });
           if (state.myHits >= WIN_HITS) {
-            LAN_BUS.send({
-              type: "WIN",
-              roomCode: state.roomCode,
-              senderId: state.playerId,
-              winnerName: state.playerName
-            });
+            LAN_BUS.send({ type: "WIN", roomCode: state.roomCode, senderId: state.playerId, winnerName: state.playerName });
             finishMatch(true, `${state.playerName} acertou ${WIN_HITS}/${WIN_HITS} tiros!`);
           }
         }
@@ -494,7 +539,6 @@
           }
         }
       }
-
       if (state.ammo === 0) startReload();
     }
 
@@ -502,28 +546,22 @@
       const mW = 56 * scale * 2.5, mH = mW * 0.56;
       ctx.save(); ctx.translate(x, y);
       if (fallOffsetY > 0) ctx.rotate(Math.min(0.65, fallOffsetY * 0.004));
-      if (droneSprite.cleaned || droneSprite.loaded) {
-        ctx.drawImage(droneSprite.cleaned || droneSprite.img, -mW * 0.5, -mH * 0.5, mW, mH);
-      } else {
-        ctx.fillStyle = "#ff4d4d"; ctx.beginPath(); ctx.ellipse(0, 0, mW * 0.42, mH * 0.45, 0, 0, TWO_PI); ctx.fill();
-      }
-      if (hitFlash > 0) {
-        ctx.strokeStyle = `rgba(255, 195, 65, ${hitFlash})`; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(0, 0, mW * 0.34, 0, TWO_PI); ctx.stroke();
-      }
+      if (droneSprite.cleaned || droneSprite.loaded) ctx.drawImage(droneSprite.cleaned || droneSprite.img, -mW * 0.5, -mH * 0.5, mW, mH);
+      else { ctx.fillStyle = "#ff4d4d"; ctx.beginPath(); ctx.ellipse(0, 0, mW * 0.42, mH * 0.45, 0, 0, TWO_PI); ctx.fill(); }
+      if (hitFlash > 0) { ctx.strokeStyle = `rgba(255, 195, 65, ${hitFlash})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, mW * 0.34, 0, TWO_PI); ctx.stroke(); }
       ctx.fillStyle = "rgba(0,0,0,0.65)"; ctx.fillRect(-32, -mH * 0.5 - 14, 64, 6);
       ctx.fillStyle = "#ff4d4d"; ctx.fillRect(-32, -mH * 0.5 - 14, 64 * Math.max(0, hpRatio), 6);
       ctx.restore();
     }
 
-    function drawLanPlayer(p, proj) {
-      const r = 42 * proj.scale;
+    function drawLanPlayer(p, proj, isAimed) {
+      const r = 46 * proj.scale;
       ctx.save(); ctx.translate(proj.x, proj.y);
-      ctx.fillStyle = "rgba(32, 140, 255, 0.85)";
+      ctx.fillStyle = isAimed ? "rgba(255, 190, 11, 0.38)" : "rgba(32, 140, 255, 0.78)";
       ctx.beginPath(); ctx.arc(0, 0, r, 0, TWO_PI); ctx.fill();
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = "#fff"; ctx.font = "700 12px system-ui"; ctx.textAlign = "center";
-      ctx.fillText(`${p.name} (${p.hits}/${WIN_HITS})`, 0, -r - 10);
+      ctx.strokeStyle = isAimed ? "#ffbe0b" : "#ffffff"; ctx.lineWidth = isAimed ? 3.5 : 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "800 13px system-ui"; ctx.textAlign = "center";
+      ctx.fillText(`JOGADOR: ${p.name} (${p.hits}/${WIN_HITS})`, 0, -r - 12);
       ctx.restore();
     }
 
@@ -537,7 +575,7 @@
       ctx.closePath(); ctx.fill();
     }
 
-    function drawWeaponAndCrosshair(w, h) {
+    function drawWeaponAndCrosshair(w, h, hasAimedPlayer) {
       const cx = w * 0.5, cy = h * 0.5;
       if (weaponImg.complete && weaponImg.naturalWidth > 0) {
         const tw = Math.min(w * (state.aiming ? 0.32 : 0.42), 340);
@@ -549,8 +587,8 @@
         ctx.beginPath(); ctx.arc(cx, h * 0.58, 30 * state.muzzleFlash, 0, TWO_PI);
         ctx.fillStyle = `rgba(255, 210, 110, ${0.6 * state.muzzleFlash})`; ctx.fill();
       }
-      ctx.strokeStyle = state.hitMarker > 0 ? "#ffbe0b" : "#ffffff";
-      ctx.lineWidth = state.hitMarker > 0 ? 3 : 2;
+      ctx.strokeStyle = state.hitMarker > 0 ? "#ff3b3b" : (hasAimedPlayer ? "#ffbe0b" : "#ffffff");
+      ctx.lineWidth = (state.hitMarker > 0 || hasAimedPlayer) ? 3 : 2;
       ctx.beginPath();
       ctx.moveTo(cx - 14, cy); ctx.lineTo(cx - 5, cy); ctx.moveTo(cx + 5, cy); ctx.lineTo(cx + 14, cy);
       ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy - 5); ctx.moveTo(cx, cy + 5); ctx.lineTo(cx, cy + 14);
@@ -574,18 +612,18 @@
 
       if (state.reloading) {
         state.reloadProgress += dt * 0.85;
-        if (state.reloadProgress >= 1) {
-          state.reloading = false; state.ammo = MAX_AMMO; reloadAlert.style.display = "none";
-        }
+        if (state.reloadProgress >= 1) { state.reloading = false; state.ammo = MAX_AMMO; reloadAlert.style.display = "none"; }
       }
 
-      const w = window.innerWidth, h = window.innerHeight;
+      const w = window.innerWidth, h = window.innerHeight, cx = w * 0.5, cy = h * 0.5;
       ctx.clearRect(0, 0, w, h);
       if (!video.srcObject) { ctx.fillStyle = "#0e151f"; ctx.fillRect(0, 0, w, h); }
 
       let visible = 0;
+      let aimedPlayerName = "";
 
       if (state.mode === "SOLO") {
+        targetLockEl.style.display = "none";
         for (const t of state.targets) {
           if (t.falling) {
             t.fallVel += 520 * dt; t.fallOffsetY += t.fallVel * dt;
@@ -613,36 +651,42 @@
         }
         statsEl.textContent = `SOLO | W${state.wave} | PTS:${state.score} | VIS:${visible}/${state.targets.length} | ${state.ammo}/${MAX_AMMO}`;
       } else {
-        if (now - lastLanBroadcast > 80) {
+        if (now - lastLanBroadcast > 85) {
           lastLanBroadcast = now;
           LAN_BUS.send({
-            type: "STATE",
-            roomCode: state.roomCode,
-            senderId: state.playerId,
-            name: state.playerName,
-            yaw: cam.yaw,
-            pitch: cam.pitch,
-            hits: state.myHits,
-            hp: state.hp
+            type: "STATE", roomCode: state.roomCode, senderId: state.playerId,
+            name: state.playerName, yaw: cam.yaw, pitch: cam.pitch, hits: state.myHits, hp: state.hp
           });
         }
-        const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 8000);
+        const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 15000);
         for (const p of rivals) {
-          const proj = projectWorldEntity(p.yaw, p.pitch, 5.2, 0, w, h);
-          if (proj.visible) { visible += 1; drawLanPlayer(p, proj); }
+          const proj = projectWorldEntity(p.virtualYaw, p.virtualPitch, 5.2, 0, w, h);
+          const isAimed = proj.visible && Math.hypot(proj.x - cx, proj.y - cy) <= 92 * proj.scale;
+          if (isAimed) aimedPlayerName = p.name;
+          if (proj.visible) { visible += 1; drawLanPlayer(p, proj, isAimed); }
           else drawEdgeArrow(proj.dYaw, w, h);
         }
-        statsEl.textContent = `LAN:${state.roomCode} | ${state.playerName} ${state.myHits}/${WIN_HITS} | RIV:${rivals.length} | ${state.ammo}/${MAX_AMMO}`;
+        if (aimedPlayerName) {
+          targetLockEl.style.display = "block";
+          targetLockEl.textContent = `ALVO: ${aimedPlayerName} (PRONTO PARA TIRO)`;
+        } else if (rivals.length > 0) {
+          targetLockEl.style.display = "block";
+          targetLockEl.textContent = `SALA ${state.roomCode}: ${rivals.map((r) => r.name).join(", ")}`;
+        } else {
+          targetLockEl.style.display = "block";
+          targetLockEl.textContent = `AGUARDANDO JOGADOR NA SALA ${state.roomCode}...`;
+        }
+        statsEl.textContent = `LAN:${state.roomCode} | ${state.playerName} ${state.myHits}/${WIN_HITS} | RIV:${rivals.length} | ${LAN_BUS.netStatus}`;
       }
 
-      drawWeaponAndCrosshair(w, h);
+      drawWeaponAndCrosshair(w, h, Boolean(aimedPlayerName));
       hpFill.style.height = `${(state.hp / state.maxHp) * 100}%`;
       ammoPips.forEach((pip, idx) => pip.classList.toggle("active", idx < state.ammo));
 
       if (state.debug) {
-        ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(12, h - 42, 460, 30);
+        ctx.fillStyle = "rgba(0,0,0,0.8)"; ctx.fillRect(12, h - 42, 520, 30);
         ctx.fillStyle = "#9effa9"; ctx.font = "12px monospace";
-        ctx.fillText(`cam:${(cam.yaw / DEG2RAD).toFixed(1)}° perm:${cam.permStatus} mode:${cam.sensorMode} ev:${cam.orientEvents}`, 20, h - 22);
+        ctx.fillText(`cam:${(cam.yaw / DEG2RAD).toFixed(1)}° net:${LAN_BUS.netStatus} mode:${cam.sensorMode} ev:${cam.orientEvents}`, 20, h - 22);
       }
       requestAnimationFrame(loop);
     }
@@ -655,8 +699,10 @@
 
       if (mode === "LAN") {
         if (!state.roomCode) state.roomCode = "LAN" + Math.floor(100 + Math.random() * 900);
-        LAN_BUS.connect(state.roomCode);
+        btnAlign.style.display = "inline-block";
+        LAN_BUS.connect(state.roomCode, isHost);
       } else {
+        btnAlign.style.display = "none";
         LAN_BUS.disconnect();
       }
 
@@ -666,35 +712,31 @@
       statusEl.textContent = "Abrindo câmera...";
       await initCamera();
 
-      lobby.style.display = "none";
-      hud.style.display = "block";
-      btnAim.style.display = "block";
-      btnReload.style.display = "block";
-      btnFire.style.display = "block";
-      state.running = true;
-      state.lastTime = performance.now();
+      lobby.style.display = "none"; hud.style.display = "block";
+      btnAim.style.display = "block"; btnReload.style.display = "block"; btnFire.style.display = "block";
+      state.running = true; state.lastTime = performance.now();
       if (mode === "SOLO") showWaveBanner(1);
       requestAnimationFrame(loop);
     }
 
     document.getElementById("pick-solo").addEventListener("click", () => startGame("SOLO", false));
-    document.getElementById("pick-lan").addEventListener("click", () => {
-      lanSetup.style.display = "flex";
-      playerNameInput.focus();
-    });
+    document.getElementById("pick-lan").addEventListener("click", () => { lanSetup.style.display = "flex"; playerNameInput.focus(); });
     document.getElementById("btn-back-lobby").addEventListener("click", () => { lanSetup.style.display = "none"; });
     document.getElementById("btn-create-room").addEventListener("click", () => {
-      if (!lanCodeInput.value.trim()) {
-        lanCodeInput.value = "SALA" + Math.floor(100 + Math.random() * 900);
-      }
+      if (!lanCodeInput.value.trim()) lanCodeInput.value = "SALA" + Math.floor(100 + Math.random() * 900);
       startGame("LAN", true);
     });
     document.getElementById("btn-join-room").addEventListener("click", () => {
-      if (!lanCodeInput.value.trim()) {
-        statusEl.textContent = "Digite o código criado pela outra pessoa.";
-        return;
-      }
+      if (!lanCodeInput.value.trim()) { statusEl.textContent = "Digite o código criado pela outra pessoa."; return; }
       startGame("LAN", false);
+    });
+
+    // Coloca o jogador conectado na direção atual da sua mira para duelo direto
+    btnAlign.addEventListener("click", () => {
+      const rival = getLockedRival(performance.now());
+      if (!rival) return;
+      rival.virtualYaw = cam.yaw;
+      rival.virtualPitch = cam.pitch;
     });
 
     btnRematch.addEventListener("click", () => {
@@ -708,7 +750,7 @@
     btnCalib.addEventListener("click", () => { cam.baseYaw = null; cam.basePitch = null; cam.lastRawYaw = null; cam.targetYaw = 0; cam.targetPitch = 0; });
     btnDebug.addEventListener("click", () => { state.debug = !state.debug; btnDebug.textContent = `DEBUG: ${state.debug ? "ON" : "OFF"}`; });
     btnExit.addEventListener("click", () => {
-      state.running = false; matchBanner.style.display = "none";
+      state.running = false; matchBanner.style.display = "none"; targetLockEl.style.display = "none";
       LAN_BUS.disconnect();
       hud.style.display = "none"; btnAim.style.display = "none"; btnReload.style.display = "none"; btnFire.style.display = "none";
       lobby.style.display = "flex";
