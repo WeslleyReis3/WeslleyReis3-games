@@ -24,9 +24,10 @@
     button:active { transform: scale(0.96); }
 
     #target-lock {
-      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       background: rgba(255, 190, 11, 0.16); border: 1px solid #ffbe0b; color: #ffe680;
-      padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; display: none;
+      padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 800; display: none;
     }
 
     .hp-bar { position: fixed; left: 16px; top: 50%; transform: translateY(-50%); width: 8px; height: 170px; background: rgba(255,255,255,0.18); border-radius: 6px; overflow: hidden; }
@@ -37,7 +38,7 @@
     .ammo-pip.active { background: #ffd166; }
 
     #wave-banner, #match-banner {
-      position: fixed; top: 20%; left: 50%; transform: translate(-50%, -50%);
+      position: fixed; top: 24%; left: 50%; transform: translate(-50%, -50%);
       font-size: 22px; font-weight: 900; letter-spacing: 2px; padding: 10px 22px;
       background: rgba(8, 14, 24, 0.9); border: 1px solid rgba(130, 200, 255, 0.45);
       border-radius: 10px; opacity: 0; transition: opacity 220ms ease; text-align: center;
@@ -101,6 +102,7 @@
       <div class="panel" id="stats">SOLO | W1 | PTS: 0 | 17/17</div>
       <div class="hud-actions">
         <button id="btn-align" type="button" style="display:none;">ALINHAR RIVAL</button>
+        <button id="btn-retry-lan" type="button" style="display:none;">RECONECTAR</button>
         <button id="btn-calib" type="button">CALIBRAR</button>
         <button id="btn-debug" type="button">DEBUG: OFF</button>
         <button id="btn-exit" type="button">MODOS</button>
@@ -127,7 +129,7 @@
     <h1>CHOOSE MODE</h1>
     <div class="modes">
       <div class="mode-card solo" id="pick-solo">
-        <div class="mode-art"><img src="./drone1.png?v=13" alt="Solo Drone" /></div>
+        <div class="mode-art"><img src="./drone1.png?v=14" alt="Solo Drone" /></div>
         <div class="mode-title">SOLO</div>
       </div>
       <div class="mode-card lan" id="pick-lan">
@@ -184,6 +186,7 @@
     const lanCodeInput = document.getElementById("lan-code");
 
     const btnAlign = document.getElementById("btn-align");
+    const btnRetryLan = document.getElementById("btn-retry-lan");
     const btnAim = document.getElementById("btn-aim");
     const btnReload = document.getElementById("btn-reload");
     const btnFire = document.getElementById("btn-fire");
@@ -222,7 +225,7 @@
     }
     droneSprite.img.onload = () => { droneSprite.loaded = true; droneSprite.cleaned = cleanWhiteBg(droneSprite.img); };
     droneSprite.img.onerror = () => { droneSprite.error = true; };
-    droneSprite.img.src = "./drone1.png?v=13";
+    droneSprite.img.src = "./drone1.png?v=14";
 
     const cam = {
       yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0,
@@ -270,35 +273,43 @@
       netStatus: "OFF",
       lastErr: "",
       hostPeerId: "",
+      cleanCode: "SALA",
       connect(code, isHost) {
         this.disconnect();
-        const clean = code.replace(/[^A-Z0-9]/g, "") || "SALA";
-        this.hostPeerId = `cshar-v1-host-${clean}`;
+        this.cleanCode = code.replace(/[^A-Z0-9]/g, "") || "SALA";
+        this.hostPeerId = `cshar-v1-host-${this.cleanCode}`;
 
         if ("BroadcastChannel" in window) {
-          this.bc = new BroadcastChannel("CS_HOME_LAN_" + clean);
+          this.bc = new BroadcastChannel("CS_HOME_LAN_" + this.cleanCode);
           this.bc.onmessage = (ev) => handleLanMessage(ev.data);
         }
         if (typeof Peer === "undefined") { this.netStatus = "BC_ONLY"; return; }
 
-        const myId = isHost ? this.hostPeerId : `cshar-v1-p-${clean}-${Math.random().toString(36).slice(2, 7)}`;
+        const myId = isHost
+          ? this.hostPeerId
+          : `cshar-v1-p-${this.cleanCode}-${Math.random().toString(36).slice(2, 7)}`;
+
         this.peer = new Peer(myId, { debug: 0 });
         this.netStatus = isHost ? "HOST_INIT" : "JOIN_INIT";
 
         this.peer.on("open", () => {
-          this.netStatus = isHost ? "HOST_READY" : "JOIN_READY";
+          this.netStatus = this.conns.size ? "LINKED:" + this.conns.size : (isHost ? "HOST_READY" : "BUSCANDO_HOST");
           this.lastErr = "";
           this.startRetryLoop(isHost);
         });
         this.peer.on("connection", (conn) => this.setupConn(conn));
         this.peer.on("error", (err) => {
-          this.lastErr = err?.type || "ERR";
-          // Se o código de host já estiver em uso por outro aparelho, vira cliente automaticamente
-          if (isHost && err?.type === "unavailable-id") {
+          const errCode = err?.type || "ERR";
+          if (errCode === "peer-unavailable") {
+            this.netStatus = this.conns.size ? "LINKED:" + this.conns.size : "BUSCANDO_HOST";
+            return;
+          }
+          this.lastErr = errCode;
+          if (isHost && errCode === "unavailable-id") {
             state.isHost = false;
-            this.connect(clean, false);
+            this.connect(this.cleanCode, false);
           } else {
-            this.netStatus = "ERR:" + this.lastErr;
+            this.netStatus = "ERR:" + errCode;
           }
         });
       },
@@ -316,7 +327,7 @@
             name: state.playerName,
             peerId: this.peer.id
           });
-        }, 2200);
+        }, 2500);
       },
       connectToPeer(targetPeerId) {
         if (!this.peer || this.peer.destroyed || !targetPeerId || targetPeerId === this.peer.id) return;
@@ -341,7 +352,7 @@
         conn.on("data", (data) => handleLanMessage(data));
         conn.on("close", () => {
           this.conns.delete(conn.peer);
-          this.netStatus = this.conns.size ? "LINKED:" + this.conns.size : "WAIT_PEER";
+          this.netStatus = this.conns.size ? "LINKED:" + this.conns.size : "BUSCANDO_HOST";
         });
         conn.on("error", () => {
           this.conns.delete(conn.peer);
@@ -517,7 +528,7 @@
     }
 
     function getLockedRival(now) {
-      const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 15000);
+      const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 20000);
       return rivals[0] || null;
     }
 
@@ -723,9 +734,11 @@
       if (mode === "LAN") {
         if (!state.roomCode) state.roomCode = "LAN" + Math.floor(100 + Math.random() * 900);
         btnAlign.style.display = "inline-block";
+        btnRetryLan.style.display = "inline-block";
         LAN_BUS.connect(state.roomCode, isHost);
       } else {
         btnAlign.style.display = "none";
+        btnRetryLan.style.display = "none";
         LAN_BUS.disconnect();
       }
 
@@ -752,6 +765,10 @@
     document.getElementById("btn-join-room").addEventListener("click", () => {
       if (!lanCodeInput.value.trim()) { statusEl.textContent = "Digite o código criado pela outra pessoa."; return; }
       startGame("LAN", false);
+    });
+
+    btnRetryLan.addEventListener("click", () => {
+      if (state.mode === "LAN") LAN_BUS.connect(state.roomCode, state.isHost);
     });
 
     btnAlign.addEventListener("click", () => {
