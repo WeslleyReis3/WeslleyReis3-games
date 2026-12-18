@@ -3,54 +3,153 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>CS Home // AR</title>
+  <title>CS Home // AR Combat</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #090d12; font-family: system-ui, -apple-system, sans-serif; color: #eef5ff; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #090e18; font-family: system-ui, -apple-system, sans-serif; color: #f2f6ff; }
     #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; z-index: 1; }
     #canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; }
 
+    #damage-vignette {
+      position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0;
+      box-shadow: inset 0 0 110px 36px rgba(235, 35, 35, 0.85);
+      transition: opacity 90ms ease-out;
+    }
+
     #hud { position: fixed; inset: 0; z-index: 4; display: none; pointer-events: none; }
     .hud-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-    .panel { background: rgba(10, 16, 24, 0.78); border: 1px solid rgba(120, 210, 255, 0.28); border-radius: 8px; padding: 8px 12px; backdrop-filter: blur(6px); font-size: 12px; line-height: 1.4; }
+    .panel { background: rgba(10, 16, 26, 0.76); border: 1px solid rgba(140, 210, 255, 0.28); border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
     .hud-actions { display: flex; gap: 8px; pointer-events: auto; }
-    button { background: rgba(20, 34, 48, 0.92); color: #eef5ff; border: 1px solid rgba(120, 210, 255, 0.45); border-radius: 8px; padding: 9px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
-    button:active { transform: scale(0.97); }
-    #btn-fire { position: fixed; right: 20px; bottom: 24px; z-index: 5; width: 86px; height: 86px; border-radius: 999px; background: rgba(220, 58, 58, 0.9); border: 2px solid #ff9b9b; font-size: 13px; letter-spacing: 0.5px; display: none; }
+    button { background: rgba(16, 28, 44, 0.92); color: #f2f6ff; border: 1px solid rgba(140, 210, 255, 0.45); border-radius: 8px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    button:active { transform: scale(0.96); }
 
-    #lobby { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: radial-gradient(circle at center, rgba(16, 28, 42, 0.94), rgba(6, 10, 16, 0.98)); text-align: center; }
-    #lobby h1 { font-size: 28px; letter-spacing: 1px; }
-    #lobby p { max-width: 440px; font-size: 14px; color: #b8cbe0; line-height: 1.5; }
-    #btn-start { padding: 14px 26px; font-size: 15px; background: #1e88e5; border-color: #82c7ff; }
-    #status { font-size: 12px; color: #9ec5e8; min-height: 18px; }
+    .hp-bar { position: fixed; left: 16px; top: 50%; transform: translateY(-50%); width: 8px; height: 170px; background: rgba(255,255,255,0.18); border-radius: 6px; overflow: hidden; }
+    .hp-fill { position: absolute; bottom: 0; width: 100%; height: 100%; background: linear-gradient(to top, #ff3b3b, #ffffff); transition: height 120ms linear; }
+
+    .ammo-bar { position: fixed; right: 18px; top: 50%; transform: translateY(-50%); width: 10px; height: 160px; display: flex; flex-direction: column-reverse; gap: 3px; }
+    .ammo-pip { flex: 1; background: rgba(255,255,255,0.22); border-radius: 2px; }
+    .ammo-pip.active { background: #ffd166; }
+
+    #wave-banner, #match-banner {
+      position: fixed; top: 20%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 22px; font-weight: 900; letter-spacing: 2px; padding: 10px 22px;
+      background: rgba(8, 14, 24, 0.88); border: 1px solid rgba(130, 200, 255, 0.45);
+      border-radius: 10px; opacity: 0; transition: opacity 220ms ease; text-align: center;
+    }
+    #match-banner { top: 44%; z-index: 9; pointer-events: auto; display: none; opacity: 1; }
+
+    #reload-alert {
+      position: fixed; top: 58%; left: 50%; transform: translate(-50%, -50%);
+      color: #ff5c5c; font-weight: 900; font-size: 16px; letter-spacing: 2px; display: none;
+    }
+
+    .ctrl-btn {
+      position: fixed; z-index: 5; width: 74px; height: 74px; border-radius: 999px;
+      background: rgba(15, 23, 35, 0.55); border: 2px solid rgba(255,255,255,0.65);
+      font-size: 12px; font-weight: 800; display: none;
+    }
+    #btn-aim { left: 22px; bottom: 26px; }
+    #btn-reload { right: 112px; bottom: 34px; width: 56px; height: 56px; }
+    #btn-fire { right: 20px; bottom: 22px; width: 84px; height: 84px; background: rgba(215, 52, 52, 0.85); border-color: #ff9b9b; }
+
+    #lobby {
+      position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px; padding: 20px;
+      background: linear-gradient(180deg, #102542 0%, #090e18 100%);
+    }
+    #lobby h1 { font-size: 24px; letter-spacing: 2px; text-transform: uppercase; }
+    .modes { display: grid; grid-template-columns: repeat(2, minmax(145px, 230px)); gap: 14px; width: 100%; max-width: 500px; }
+    .mode-card {
+      border-radius: 14px; overflow: hidden; border: 2px solid rgba(255,255,255,0.22);
+      cursor: pointer; display: flex; flex-direction: column; align-items: center;
+    }
+    .mode-card.solo { background: linear-gradient(160deg, #ff8c24 0%, #9e2a1c 100%); }
+    .mode-card.lan { background: linear-gradient(160deg, #2b4c7e 0%, #161d38 100%); }
+    .mode-art { width: 100%; height: 125px; display: flex; align-items: center; justify-content: center; padding: 10px; }
+    .mode-art img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .mode-title { width: 100%; padding: 9px; text-align: center; font-weight: 900; letter-spacing: 1px; background: rgba(0,0,0,0.35); }
+
+    #lan-setup {
+      display: none; flex-direction: column; gap: 10px; width: 100%; max-width: 360px;
+      background: rgba(9, 16, 28, 0.9); border: 1px solid rgba(130, 200, 255, 0.35);
+      border-radius: 12px; padding: 16px;
+    }
+    #lan-setup input {
+      width: 100%; background: rgba(255,255,255,0.08); border: 1px solid rgba(140,210,255,0.4);
+      color: #fff; border-radius: 8px; padding: 10px 12px; font-size: 14px;
+    }
+    .lan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-create { background: #1e88e5; border-color: #82c7ff; }
+    .btn-join { background: #2e7d32; border-color: #81c784; }
+    #status { font-size: 12px; color: #b7d6f6; min-height: 18px; text-align: center; }
   </style>
 </head>
 <body>
   <video id="video" playsinline muted autoplay></video>
   <canvas id="canvas"></canvas>
+  <div id="damage-vignette"></div>
 
   <div id="hud">
     <div class="hud-top">
-      <div class="panel" id="stats">WREISS | PTS: 0 | VISÍVEIS: 0/0</div>
+      <div class="panel" id="stats">SOLO | W1 | PTS: 0 | 17/17</div>
       <div class="hud-actions">
         <button id="btn-calib" type="button">CALIBRAR</button>
         <button id="btn-debug" type="button">DEBUG: OFF</button>
+        <button id="btn-exit" type="button">MODOS</button>
       </div>
     </div>
+    <div class="hp-bar"><div class="hp-fill" id="hp-fill"></div></div>
+    <div class="ammo-bar" id="ammo-bar"></div>
+    <div id="wave-banner">WAVE 1</div>
+    <div id="reload-alert">RELOAD</div>
   </div>
 
-  <button id="btn-fire" type="button">DISPARAR</button>
+  <div id="match-banner">
+    <div id="match-title">VITÓRIA</div>
+    <div id="match-sub" style="font-size:13px;font-weight:600;margin:6px 0 12px;">15 acertos atingidos</div>
+    <button id="btn-rematch" type="button">JOGAR NOVAMENTE</button>
+  </div>
+
+  <button id="btn-aim" class="ctrl-btn" type="button">AIM</button>
+  <button id="btn-reload" class="ctrl-btn" type="button">↻</button>
+  <button id="btn-fire" class="ctrl-btn" type="button">FIRE</button>
 
   <div id="lobby">
-    <h1>CS HOME // AR</h1>
-    <p>Alvos fixos em 360° no ambiente. Compatível com Chrome no Android e no iPhone.</p>
-    <button id="btn-start" type="button">INICIAR COMBATE</button>
-    <div id="status"></div>
+    <h1>CHOOSE MODE</h1>
+    <div class="modes">
+      <div class="mode-card solo" id="pick-solo">
+        <div class="mode-art"><img src="./drone1.png?v=11" alt="Solo Drone" /></div>
+        <div class="mode-title">SOLO</div>
+      </div>
+      <div class="mode-card lan" id="pick-lan">
+        <div class="mode-art"><span style="font-size:32px;font-weight:900;letter-spacing:2px;">LAN</span></div>
+        <div class="mode-title">LAN (15 HITS)</div>
+      </div>
+    </div>
+
+    <div id="lan-setup">
+      <label style="font-size:12px;color:#b7d6f6;">Seu nome</label>
+      <input id="player-name" type="text" placeholder="Ex: Weslley" maxlength="16" />
+
+      <label style="font-size:12px;color:#b7d6f6;">Código da sala (criar ou inserir)</label>
+      <input id="lan-code" type="text" placeholder="Ex: GALPAO1" maxlength="12" style="text-transform:uppercase;" />
+
+      <div class="lan-actions">
+        <button id="btn-create-room" class="btn-create" type="button">CRIAR CÓDIGO</button>
+        <button id="btn-join-room" class="btn-join" type="button">INSERIR CÓDIGO</button>
+      </div>
+      <button id="btn-back-lobby" type="button">VOLTAR</button>
+    </div>
+
+    <div id="status">Escolha SOLO ou LAN para iniciar.</div>
   </div>
 
   <script>
     const TWO_PI = Math.PI * 2;
     const DEG2RAD = Math.PI / 180;
+    const MAX_AMMO = 17;
+    const WIN_HITS = 15;
+
     const wrapAngle = (a) => { while (a > Math.PI) a -= TWO_PI; while (a < -Math.PI) a += TWO_PI; return a; };
     const lerp = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
     const lerpAngle = (a, b, t) => wrapAngle(a + wrapAngle(b - a) * Math.min(1, Math.max(0, t)));
@@ -58,91 +157,217 @@
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
     const video = document.getElementById("video");
+    const vignette = document.getElementById("damage-vignette");
     const hud = document.getElementById("hud");
     const statsEl = document.getElementById("stats");
+    const hpFill = document.getElementById("hp-fill");
+    const ammoBar = document.getElementById("ammo-bar");
+    const waveBanner = document.getElementById("wave-banner");
+    const matchBanner = document.getElementById("match-banner");
+    const matchTitle = document.getElementById("match-title");
+    const matchSub = document.getElementById("match-sub");
+    const reloadAlert = document.getElementById("reload-alert");
     const statusEl = document.getElementById("status");
     const lobby = document.getElementById("lobby");
-    const btnStart = document.getElementById("btn-start");
+    const lanSetup = document.getElementById("lan-setup");
+    const playerNameInput = document.getElementById("player-name");
+    const lanCodeInput = document.getElementById("lan-code");
+
+    const btnAim = document.getElementById("btn-aim");
+    const btnReload = document.getElementById("btn-reload");
     const btnFire = document.getElementById("btn-fire");
     const btnCalib = document.getElementById("btn-calib");
     const btnDebug = document.getElementById("btn-debug");
+    const btnExit = document.getElementById("btn-exit");
+    const btnRematch = document.getElementById("btn-rematch");
+
+    const ammoPips = Array.from({ length: MAX_AMMO }, () => {
+      const d = document.createElement("div");
+      d.className = "ammo-pip active";
+      ammoBar.appendChild(d);
+      return d;
+    });
 
     const weaponImg = new Image();
     weaponImg.src = "./arma-centro.png";
 
-    const droneSprite = { img: new Image(), cleanedCanvas: null, loaded: false, error: false };
-    function buildCleanedDroneCanvas(img) {
+    const droneSprite = { img: new Image(), cleaned: null, loaded: false, error: false };
+    function cleanWhiteBg(img) {
       try {
         const off = document.createElement("canvas");
-        off.width = img.naturalWidth;
-        off.height = img.naturalHeight;
+        off.width = img.naturalWidth; off.height = img.naturalHeight;
         const octx = off.getContext("2d");
         octx.drawImage(img, 0, 0);
-        const imgData = octx.getImageData(0, 0, off.width, off.height);
-        const d = imgData.data;
+        const data = octx.getImageData(0, 0, off.width, off.height);
+        const d = data.data;
         for (let i = 0; i < d.length; i += 4) {
-          const maxCh = Math.max(d[i], d[i + 1], d[i + 2]);
-          const minCh = Math.min(d[i], d[i + 1], d[i + 2]);
-          if (minCh > 232 && (maxCh - minCh) < 22) d[i + 3] = 0;
+          const maxC = Math.max(d[i], d[i + 1], d[i + 2]);
+          const minC = Math.min(d[i], d[i + 1], d[i + 2]);
+          if (minC > 232 && (maxC - minC) < 22) d[i + 3] = 0;
         }
-        octx.putImageData(imgData, 0, 0);
+        octx.putImageData(data, 0, 0);
         return off;
       } catch (_) { return null; }
     }
-    droneSprite.img.onload = () => {
-      droneSprite.loaded = true;
-      droneSprite.error = false;
-      droneSprite.cleanedCanvas = buildCleanedDroneCanvas(droneSprite.img);
-    };
-    droneSprite.img.onerror = () => { droneSprite.loaded = false; droneSprite.error = true; };
-    droneSprite.img.src = "./drone1.png?v=9";
+    droneSprite.img.onload = () => { droneSprite.loaded = true; droneSprite.cleaned = cleanWhiteBg(droneSprite.img); };
+    droneSprite.img.onerror = () => { droneSprite.error = true; };
+    droneSprite.img.src = "./drone1.png?v=11";
 
     const cam = {
-      yaw: 0, pitch: 0,
-      targetYaw: 0, targetPitch: 0,
-      baseYaw: null, basePitch: null,
-      lastRawYaw: null,
-      orientEvents: 0,
-      permStatus: "WAIT",
-      sensorMode: "NONE",
+      yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0,
+      baseYaw: null, basePitch: null, lastRawYaw: null,
+      orientEvents: 0, permStatus: "WAIT", sensorMode: "NONE",
       fovX: 76 * DEG2RAD, fovY: 50 * DEG2RAD
     };
 
     const state = {
-      running: false, score: 0, ammo: 17, maxAmmo: 17, debug: false,
-      lastTime: 0, recoil: 0, muzzleFlash: 0, hitMarker: 0, lastHitDroneId: 0,
-      dragging: false, lastPointerX: 0, lastPointerY: 0, drones: []
+      mode: "SOLO",
+      playerId: "P_" + Math.random().toString(36).slice(2, 7).toUpperCase(),
+      playerName: "Jogador",
+      roomCode: "",
+      isHost: false,
+      running: false,
+      matchOver: false,
+      wave: 1,
+      killsInWave: 0,
+      score: 0,
+      myHits: 0,
+      hp: 100,
+      maxHp: 100,
+      ammo: MAX_AMMO,
+      reloading: false,
+      reloadProgress: 0,
+      aiming: false,
+      debug: false,
+      lastTime: 0,
+      recoil: 0,
+      muzzleFlash: 0,
+      hitMarker: 0,
+      damageFlash: 0,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      targets: [],
+      lanPlayers: {} // { [id]: { id, name, yaw, pitch, hits, hp, lastSeen } }
     };
 
-    function createDrones(count = 2) {
-      return Array.from({ length: count }, (_, i) => ({
-        id: i + 1, hp: 220, maxHp: 220,
-        anchorYaw: i === 0 ? 0.30 : wrapAngle(Math.PI),
-        anchorPitch: i === 0 ? 0.02 : -0.02,
-        yaw: i === 0 ? 0.30 : wrapAngle(Math.PI),
-        pitch: i === 0 ? 0.02 : -0.02,
-        phase: i * 1.6, speed: 0.25, patrolYaw: 0.02, patrolPitch: 0.01,
-        distance: 5.5 + i * 1.1, radius: 52, hitFlash: 0, respawnAt: 0
-      }));
+    // Camada de transporte LAN (pronta para ligar WebRTC/WebSocket; usa BroadcastChannel em abas locais)
+    const LAN_BUS = {
+      channel: null,
+      connect(code) {
+        this.disconnect();
+        if ("BroadcastChannel" in window) {
+          this.channel = new BroadcastChannel("CS_HOME_LAN_" + code);
+          this.channel.onmessage = (ev) => handleLanMessage(ev.data);
+        }
+      },
+      send(payload) {
+        if (this.channel) this.channel.postMessage(payload);
+      },
+      disconnect() {
+        if (this.channel) { this.channel.close(); this.channel = null; }
+      }
+    };
+
+    function handleLanMessage(msg) {
+      if (!msg || msg.senderId === state.playerId || msg.roomCode !== state.roomCode) return;
+      if (msg.type === "STATE") {
+        state.lanPlayers[msg.senderId] = {
+          id: msg.senderId,
+          name: msg.name,
+          yaw: msg.yaw,
+          pitch: msg.pitch,
+          hits: msg.hits,
+          hp: msg.hp,
+          lastSeen: performance.now()
+        };
+      } else if (msg.type === "HIT_YOU" && msg.targetId === state.playerId) {
+        state.hp = Math.max(0, state.hp - 12);
+        state.damageFlash = 0.9;
+        if (state.hp <= 0) state.hp = state.maxHp;
+      } else if (msg.type === "WIN") {
+        finishMatch(false, `${msg.winnerName} acertou ${WIN_HITS}/${WIN_HITS} tiros.`);
+      } else if (msg.type === "REMATCH") {
+        resetMatchState();
+      }
+    }
+
+    function finishMatch(won, reason) {
+      if (state.matchOver) return;
+      state.matchOver = true;
+      matchTitle.textContent = won ? "VITÓRIA!" : "DERROTA";
+      matchSub.textContent = reason;
+      matchBanner.style.display = "block";
+    }
+
+    function resetMatchState() {
+      state.matchOver = false;
+      state.myHits = 0;
+      state.score = 0;
+      state.killsInWave = 0;
+      state.wave = 1;
+      state.hp = state.maxHp;
+      state.ammo = MAX_AMMO;
+      state.reloading = false;
+      reloadAlert.style.display = "none";
+      matchBanner.style.display = "none";
+      Object.values(state.lanPlayers).forEach((p) => { p.hits = 0; p.hp = 100; });
+      initTargets();
+    }
+
+    function showWaveBanner(num) {
+      waveBanner.textContent = `WAVE ${num}`;
+      waveBanner.style.opacity = "1";
+      setTimeout(() => { waveBanner.style.opacity = "0"; }, 1600);
+    }
+
+    function spawnSoloDrone(id) {
+      const sectorYaw = wrapAngle((id * 1.15) - 0.55);
+      return {
+        id,
+        kind: "DRONE",
+        hp: 180,
+        maxHp: 180,
+        anchorYaw: sectorYaw,
+        anchorPitch: (Math.random() - 0.5) * 0.14,
+        yaw: sectorYaw,
+        pitch: 0,
+        distance: 6.5 - (state.wave % 3) * 0.9,
+        speed: 0.55 + state.wave * 0.12,
+        phase: id * 1.4,
+        radius: 56,
+        hitFlash: 0,
+        attackCooldown: 2.0 + Math.random() * 2.0,
+        falling: false,
+        fallVel: 0,
+        fallOffsetY: 0,
+        deadAt: 0
+      };
+    }
+
+    function initTargets() {
+      if (state.mode === "SOLO") {
+        const count = Math.min(4, 2 + Math.floor(state.wave / 2));
+        state.targets = Array.from({ length: count }, (_, i) => spawnSoloDrone(i + 1));
+      } else {
+        state.targets = [];
+      }
     }
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth, h = window.innerHeight;
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
+      canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const isLandscape = w >= h;
-      cam.fovX = (isLandscape ? 76 : 56) * DEG2RAD;
-      cam.fovY = (isLandscape ? 50 : 72) * DEG2RAD;
+      const land = w >= h;
+      cam.fovX = (land ? 76 : 56) * DEG2RAD;
+      cam.fovY = (land ? 50 : 72) * DEG2RAD;
     }
     window.addEventListener("resize", resize);
     resize();
 
     function getScreenAngleRad() {
-      const angle = (screen.orientation && typeof screen.orientation.angle === "number")
-        ? screen.orientation.angle
-        : (typeof window.orientation === "number" ? window.orientation : 0);
+      const angle = screen.orientation?.angle ?? window.orientation ?? 0;
       return angle * DEG2RAD;
     }
 
@@ -150,56 +375,38 @@
       if (!state.running) return;
       const hasCompass = typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading);
       if (!hasCompass && (e.alpha === null || Number.isNaN(e.alpha))) return;
-
       const orient = getScreenAngleRad();
       const rawYaw = hasCompass
         ? wrapAngle((e.webkitCompassHeading * DEG2RAD) + orient)
         : wrapAngle(-(e.alpha * DEG2RAD) + orient);
-
       const beta = (e.beta ?? 90) * DEG2RAD;
       const gamma = (e.gamma ?? 0) * DEG2RAD;
-      const isLandscape = Math.abs(Math.sin(orient)) > 0.5;
-      const rawPitch = isLandscape ? gamma : (beta - Math.PI * 0.5);
+      const rawPitch = Math.abs(Math.sin(orient)) > 0.5 ? gamma : (beta - Math.PI * 0.5);
 
-      if (cam.baseYaw === null) {
-        cam.baseYaw = rawYaw;
-        cam.basePitch = rawPitch;
-        cam.lastRawYaw = rawYaw;
-      }
-
+      if (cam.baseYaw === null) { cam.baseYaw = rawYaw; cam.basePitch = rawPitch; cam.lastRawYaw = rawYaw; }
       const stepYaw = wrapAngle(rawYaw - cam.lastRawYaw);
       cam.lastRawYaw = rawYaw;
-
-      // Atualiza a câmera virtual no mundo real
       cam.targetYaw = wrapAngle(cam.targetYaw + stepYaw);
       cam.targetPitch = Math.max(-0.85, Math.min(0.85, rawPitch - cam.basePitch));
       cam.orientEvents += 1;
       cam.sensorMode = hasCompass ? "IOS_COMPASS" : (e.absolute ? "AND_ABS" : "AND_REL");
     }
 
-    // ATENÇÃO: no iPhone, requestPermission() TEM que rodar ANTES de await getUserMedia()
-    function attachSensorListeners() {
-      window.addEventListener("deviceorientationabsolute", handleOrientation, true);
-      window.addEventListener("deviceorientation", handleOrientation, true);
-    }
-
     async function requestSensorsFirst() {
-      const hasReq = typeof DeviceOrientationEvent !== "undefined"
-        && typeof DeviceOrientationEvent.requestPermission === "function";
-
-      if (hasReq) {
+      const req = DeviceOrientationEvent?.requestPermission;
+      if (typeof req === "function") {
         try {
-          const res = await DeviceOrientationEvent.requestPermission();
+          const res = await req();
           cam.permStatus = res.toUpperCase();
           if (res === "granted") {
-            attachSensorListeners();
+            window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+            window.addEventListener("deviceorientation", handleOrientation, true);
           }
-        } catch (err) {
-          cam.permStatus = "ERR";
-        }
+        } catch (_) { cam.permStatus = "ERR"; }
       } else {
         cam.permStatus = "AUTO";
-        attachSensorListeners();
+        window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+        window.addEventListener("deviceorientation", handleOrientation, true);
       }
     }
 
@@ -207,214 +414,314 @@
       try {
         if (navigator.mediaDevices?.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" } },
-            audio: false
+            video: { facingMode: { ideal: "environment" } }, audio: false
           });
           video.srcObject = stream;
           video.style.display = "block";
         }
-      } catch (_) {
-        statusEl.textContent = "Câmara indisponível; usando fundo tático.";
-      }
+      } catch (_) { statusEl.textContent = "Câmara indisponível; usando fundo tático."; }
     }
 
-    canvas.addEventListener("pointerdown", (e) => {
-      state.dragging = true;
-      state.lastPointerX = e.clientX;
-      state.lastPointerY = e.clientY;
-    });
-    window.addEventListener("pointermove", (e) => {
-      if (!state.dragging || !state.running) return;
-      const dx = e.clientX - state.lastPointerX;
-      const dy = e.clientY - state.lastPointerY;
-      state.lastPointerX = e.clientX;
-      state.lastPointerY = e.clientY;
-      cam.targetYaw = wrapAngle(cam.targetYaw + dx * 0.005);
-      cam.targetPitch = Math.max(-0.85, Math.min(0.85, cam.targetPitch + dy * 0.005));
-    });
-    window.addEventListener("pointerup", () => { state.dragging = false; });
-
-    btnCalib.addEventListener("click", () => {
-      cam.baseYaw = null;
-      cam.basePitch = null;
-      cam.lastRawYaw = null;
-      cam.targetYaw = 0;
-      cam.targetPitch = 0;
-      cam.yaw = 0;
-      cam.pitch = 0;
-    });
-    btnDebug.addEventListener("click", () => {
-      state.debug = !state.debug;
-      btnDebug.textContent = `DEBUG: ${state.debug ? "ON" : "OFF"}`;
-    });
-
-    function getSpriteMetrics(drone, proj) {
-      const size = drone.radius * proj.scale;
-      const source = droneSprite.cleanedCanvas || (droneSprite.loaded ? droneSprite.img : null);
-      if (source && source.width > 0 && source.height > 0) {
-        const ratio = source.height / source.width;
-        return { source, size, drawW: size * 2.6, drawH: size * 2.6 * ratio };
-      }
-      return { source: null, size, drawW: size * 1.4, drawH: size * 1.4 };
+    function startReload() {
+      if (state.reloading || state.ammo === MAX_AMMO || state.matchOver) return;
+      state.reloading = true; state.reloadProgress = 0; reloadAlert.style.display = "block";
     }
 
-    function projectDrone(drone, w, h) {
-      const dYaw = wrapAngle(drone.yaw - cam.yaw);
-      const dPitch = drone.pitch - cam.pitch;
-      const halfX = cam.fovX * 0.5, halfY = cam.fovY * 0.5;
-      const visible = drone.hp > 0 && Math.abs(dYaw) <= halfX && Math.abs(dPitch) <= halfY;
+    function projectWorldEntity(yaw, pitch, distance, fallOffsetY, w, h) {
+      const dYaw = wrapAngle(yaw - cam.yaw);
+      const dPitch = pitch - cam.pitch;
+      const halfX = cam.fovX * (state.aiming ? 0.36 : 0.5);
+      const halfY = cam.fovY * (state.aiming ? 0.36 : 0.5);
+      const visible = Math.abs(dYaw) <= halfX && Math.abs(dPitch) <= halfY;
+      const scale = Math.max(0.55, Math.min(2.1, 6.2 / distance));
       return {
         visible,
         x: w * 0.5 + (dYaw / halfX) * (w * 0.5),
-        y: h * 0.5 - (dPitch / halfY) * (h * 0.5),
-        scale: Math.max(0.6, Math.min(1.35, 5.5 / drone.distance)),
-        dYaw, dPitch
+        y: h * 0.5 - (dPitch / halfY) * (h * 0.5) + fallOffsetY,
+        scale, dYaw
       };
     }
 
     function fire() {
-      if (!state.running || state.ammo <= 0) return;
+      if (!state.running || state.reloading || state.matchOver) return;
+      if (state.ammo <= 0) { startReload(); return; }
       state.ammo -= 1; state.recoil = 1; state.muzzleFlash = 1;
+
       const w = window.innerWidth, h = window.innerHeight, cx = w * 0.5, cy = h * 0.5;
-      const ranked = state.drones
-        .map((drone) => ({ drone, proj: projectDrone(drone, w, h) }))
-        .filter((i) => i.proj.visible)
-        .sort((a, b) => a.drone.distance - b.drone.distance);
 
-      for (const { drone, proj } of ranked) {
-        const m = getSpriteMetrics(drone, proj);
-        if (Math.abs(cx - proj.x) <= m.drawW * 0.52 && Math.abs(cy - proj.y) <= m.drawH * 0.55) {
-          drone.hp = Math.max(0, drone.hp - 80);
-          drone.hitFlash = 1;
+      if (state.mode === "LAN") {
+        const rivals = Object.values(state.lanPlayers)
+          .map((p) => ({ p, proj: projectWorldEntity(p.yaw, p.pitch, 5.2, 0, w, h) }))
+          .filter((item) => item.proj.visible)
+          .sort((a, b) => Math.hypot(a.proj.x - cx, a.proj.y - cy) - Math.hypot(b.proj.x - cx, b.proj.y - cy));
+
+        const hit = rivals.find((item) => Math.hypot(item.proj.x - cx, item.proj.y - cy) <= 78 * item.proj.scale);
+        if (hit) {
+          state.myHits += 1;
           state.hitMarker = 1;
-          state.lastHitDroneId = drone.id;
-          if (drone.hp <= 0) { state.score += 100; drone.respawnAt = performance.now() + 3500; }
-          break;
-        }
-      }
-      if (state.ammo === 0) setTimeout(() => { state.ammo = state.maxAmmo; }, 1100);
-    }
-    btnFire.addEventListener("pointerdown", (e) => { e.stopPropagation(); fire(); });
-
-    function drawRadar(w) {
-      const r = 46, cx = w * 0.5, cy = 62, halfX = cam.fovX * 0.5;
-      ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI); ctx.fillStyle = "rgba(8, 16, 24, 0.72)"; ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(120, 210, 255, 0.45)"; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, -Math.PI * 0.5 - halfX, -Math.PI * 0.5 + halfX); ctx.closePath();
-      ctx.fillStyle = "rgba(120, 210, 255, 0.16)"; ctx.fill();
-      for (const drone of state.drones) {
-        if (drone.hp <= 0) continue;
-        const dYaw = wrapAngle(drone.yaw - cam.yaw);
-        ctx.beginPath(); ctx.arc(cx + Math.sin(dYaw) * (r - 8), cy - Math.cos(dYaw) * (r - 8), 4.5, 0, TWO_PI);
-        ctx.fillStyle = drone.hitFlash > 0 ? "#ffe066" : "#ff4d4d"; ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    function drawDrone(drone, proj) {
-      const m = getSpriteMetrics(drone, proj);
-      ctx.save(); ctx.translate(proj.x, proj.y);
-      if (m.source) {
-        ctx.drawImage(m.source, -m.drawW * 0.5, -m.drawH * 0.5, m.drawW, m.drawH);
-        if (drone.hitFlash > 0) {
-          ctx.save(); ctx.globalAlpha = 0.45 * drone.hitFlash; ctx.fillStyle = "#ff6b6b";
-          ctx.beginPath(); ctx.ellipse(0, 0, m.drawW * 0.42, m.drawH * 0.36, 0, 0, TWO_PI); ctx.fill(); ctx.restore();
+          LAN_BUS.send({
+            type: "HIT_YOU",
+            roomCode: state.roomCode,
+            senderId: state.playerId,
+            targetId: hit.p.id
+          });
+          if (state.myHits >= WIN_HITS) {
+            LAN_BUS.send({
+              type: "WIN",
+              roomCode: state.roomCode,
+              senderId: state.playerId,
+              winnerName: state.playerName
+            });
+            finishMatch(true, `${state.playerName} acertou ${WIN_HITS}/${WIN_HITS} tiros!`);
+          }
         }
       } else {
-        ctx.beginPath(); ctx.arc(0, 0, m.size * 0.55, 0, TWO_PI); ctx.fillStyle = "rgba(255, 64, 64, 0.9)"; ctx.fill();
+        const hitList = state.targets
+          .filter((t) => t.hp > 0 && !t.falling)
+          .map((t) => ({ t, proj: projectWorldEntity(t.yaw, t.pitch, t.distance, t.fallOffsetY, w, h) }))
+          .filter((item) => item.proj.visible)
+          .sort((a, b) => a.t.distance - b.t.distance);
+
+        for (const { t, proj } of hitList) {
+          if (Math.hypot(cx - proj.x, cy - proj.y) <= t.radius * proj.scale * 1.15) {
+            t.hp -= 65; t.hitFlash = 1; state.hitMarker = 1;
+            if (t.hp <= 0) {
+              t.hp = 0; t.falling = true; t.fallVel = 120; t.deadAt = performance.now() + 2600;
+              state.score += 100; state.killsInWave += 1;
+              if (state.killsInWave >= 4) { state.wave += 1; state.killsInWave = 0; showWaveBanner(state.wave); }
+            }
+            break;
+          }
+        }
       }
-      const bw = 64, hpRatio = Math.max(0, drone.hp / drone.maxHp);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.65)"; ctx.fillRect(-bw * 0.5, -m.drawH * 0.5 - 16, bw, 6);
-      ctx.fillStyle = drone.hitFlash > 0 ? "#ffd54f" : "#ff5252"; ctx.fillRect(-bw * 0.5, -m.drawH * 0.5 - 16, bw * hpRatio, 6);
+
+      if (state.ammo === 0) startReload();
+    }
+
+    function drawDroneSprite(x, y, scale, fallOffsetY, hitFlash, hpRatio) {
+      const mW = 56 * scale * 2.5, mH = mW * 0.56;
+      ctx.save(); ctx.translate(x, y);
+      if (fallOffsetY > 0) ctx.rotate(Math.min(0.65, fallOffsetY * 0.004));
+      if (droneSprite.cleaned || droneSprite.loaded) {
+        ctx.drawImage(droneSprite.cleaned || droneSprite.img, -mW * 0.5, -mH * 0.5, mW, mH);
+      } else {
+        ctx.fillStyle = "#ff4d4d"; ctx.beginPath(); ctx.ellipse(0, 0, mW * 0.42, mH * 0.45, 0, 0, TWO_PI); ctx.fill();
+      }
+      if (hitFlash > 0) {
+        ctx.strokeStyle = `rgba(255, 195, 65, ${hitFlash})`; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, 0, mW * 0.34, 0, TWO_PI); ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.65)"; ctx.fillRect(-32, -mH * 0.5 - 14, 64, 6);
+      ctx.fillStyle = "#ff4d4d"; ctx.fillRect(-32, -mH * 0.5 - 14, 64 * Math.max(0, hpRatio), 6);
       ctx.restore();
     }
 
-    function drawEdgeIndicator(proj, w, h) {
-      if (proj.visible || proj.droneHp <= 0) return;
-      const dir = proj.dYaw >= 0 ? 1 : -1;
-      ctx.save(); ctx.translate(dir > 0 ? w - 26 : 26, h * 0.5);
-      ctx.beginPath(); ctx.moveTo(dir * 12, 0); ctx.lineTo(-dir * 10, -11); ctx.lineTo(-dir * 10, 11); ctx.closePath();
-      ctx.fillStyle = "rgba(255, 70, 70, 0.85)"; ctx.fill(); ctx.restore();
+    function drawLanPlayer(p, proj) {
+      const r = 42 * proj.scale;
+      ctx.save(); ctx.translate(proj.x, proj.y);
+      ctx.fillStyle = "rgba(32, 140, 255, 0.85)";
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, TWO_PI); ctx.fill();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "700 12px system-ui"; ctx.textAlign = "center";
+      ctx.fillText(`${p.name} (${p.hits}/${WIN_HITS})`, 0, -r - 10);
+      ctx.restore();
+    }
+
+    function drawEdgeArrow(dYaw, w, h) {
+      const dir = dYaw >= 0 ? 1 : -1;
+      ctx.fillStyle = "rgba(255, 65, 65, 0.88)";
+      ctx.beginPath();
+      ctx.moveTo(dir > 0 ? w - 12 : 12, h * 0.5);
+      ctx.lineTo(dir > 0 ? w - 30 : 30, h * 0.5 - 11);
+      ctx.lineTo(dir > 0 ? w - 30 : 30, h * 0.5 + 11);
+      ctx.closePath(); ctx.fill();
     }
 
     function drawWeaponAndCrosshair(w, h) {
       const cx = w * 0.5, cy = h * 0.5;
       if (weaponImg.complete && weaponImg.naturalWidth > 0) {
-        const targetW = Math.min(w * 0.42, 340), targetH = targetW * (weaponImg.naturalHeight / weaponImg.naturalWidth);
-        ctx.drawImage(weaponImg, cx - targetW * 0.5 + Math.sin(performance.now() * 0.003) * 4, h - targetH + state.recoil * 18, targetW, targetH);
+        const tw = Math.min(w * (state.aiming ? 0.32 : 0.42), 340);
+        const th = tw * (weaponImg.naturalHeight / weaponImg.naturalWidth);
+        const reloadDip = state.reloading ? Math.sin(state.reloadProgress * Math.PI) * 95 : 0;
+        ctx.drawImage(weaponImg, cx - tw * 0.5, h - th + state.recoil * 20 + reloadDip, tw, th);
       }
       if (state.muzzleFlash > 0) {
-        ctx.beginPath(); ctx.arc(cx, h * 0.58, 28 * state.muzzleFlash, 0, TWO_PI);
-        ctx.fillStyle = `rgba(255, 220, 120, ${0.55 * state.muzzleFlash})`; ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, h * 0.58, 30 * state.muzzleFlash, 0, TWO_PI);
+        ctx.fillStyle = `rgba(255, 210, 110, ${0.6 * state.muzzleFlash})`; ctx.fill();
       }
-      ctx.strokeStyle = state.hitMarker > 0 ? "#ff5252" : "#7ce8ff"; ctx.lineWidth = state.hitMarker > 0 ? 3 : 2;
+      ctx.strokeStyle = state.hitMarker > 0 ? "#ffbe0b" : "#ffffff";
+      ctx.lineWidth = state.hitMarker > 0 ? 3 : 2;
       ctx.beginPath();
       ctx.moveTo(cx - 14, cy); ctx.lineTo(cx - 5, cy); ctx.moveTo(cx + 5, cy); ctx.lineTo(cx + 14, cy);
       ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy - 5); ctx.moveTo(cx, cy + 5); ctx.lineTo(cx, cy + 14);
       ctx.stroke();
     }
 
+    let lastLanBroadcast = 0;
+
     function loop(now) {
       if (!state.running) return;
       const dt = Math.min(0.05, (now - state.lastTime) / 1000 || 0.016);
       state.lastTime = now;
+
       cam.yaw = lerpAngle(cam.yaw, cam.targetYaw, dt * 16);
       cam.pitch = lerp(cam.pitch, cam.targetPitch, dt * 16);
-      state.recoil = Math.max(0, state.recoil - dt * 5);
-      state.muzzleFlash = Math.max(0, state.muzzleFlash - dt * 12);
-      state.hitMarker = Math.max(0, state.hitMarker - dt * 5);
+      state.recoil = Math.max(0, state.recoil - dt * 6);
+      state.muzzleFlash = Math.max(0, state.muzzleFlash - dt * 14);
+      state.hitMarker = Math.max(0, state.hitMarker - dt * 6);
+      state.damageFlash = Math.max(0, state.damageFlash - dt * 2.4);
+      vignette.style.opacity = String(state.damageFlash);
+
+      if (state.reloading) {
+        state.reloadProgress += dt * 0.85;
+        if (state.reloadProgress >= 1) {
+          state.reloading = false; state.ammo = MAX_AMMO; reloadAlert.style.display = "none";
+        }
+      }
 
       const w = window.innerWidth, h = window.innerHeight;
       ctx.clearRect(0, 0, w, h);
       if (!video.srcObject) { ctx.fillStyle = "#0e151f"; ctx.fillRect(0, 0, w, h); }
 
-      let visibleCount = 0;
-      for (const drone of state.drones) {
-        if (drone.hp <= 0 && now >= drone.respawnAt) {
-          drone.hp = drone.maxHp; drone.yaw = drone.anchorYaw; drone.pitch = drone.anchorPitch;
+      let visible = 0;
+
+      if (state.mode === "SOLO") {
+        for (const t of state.targets) {
+          if (t.falling) {
+            t.fallVel += 520 * dt; t.fallOffsetY += t.fallVel * dt;
+            if (now >= t.deadAt) Object.assign(t, spawnSoloDrone(t.id));
+          } else {
+            t.phase += dt * t.speed;
+            t.yaw = wrapAngle(t.anchorYaw + Math.sin(t.phase) * 0.35);
+            t.pitch = t.anchorPitch + Math.cos(t.phase * 0.7) * 0.08;
+            t.distance = 6.5 - Math.sin(t.phase * 0.35) * 2.2;
+            t.attackCooldown -= dt;
+            if (t.attackCooldown <= 0 && !state.matchOver) {
+              t.attackCooldown = Math.max(1.4, 3.8 - state.wave * 0.25);
+              state.hp = Math.max(0, state.hp - 6); state.damageFlash = 0.85;
+              if (state.hp <= 0) state.hp = state.maxHp;
+            }
+          }
+          t.hitFlash = Math.max(0, t.hitFlash - dt * 5);
+          const proj = projectWorldEntity(t.yaw, t.pitch, t.distance, t.fallOffsetY, w, h);
+          if (proj.visible && (t.hp > 0 || t.falling)) {
+            visible += 1;
+            drawDroneSprite(proj.x, proj.y, proj.scale, t.fallOffsetY, t.hitFlash, t.hp / t.maxHp);
+          } else if (t.hp > 0 && !t.falling) {
+            drawEdgeArrow(proj.dYaw, w, h);
+          }
         }
-        drone.hitFlash = Math.max(0, drone.hitFlash - dt * 4);
-        drone.phase += dt * drone.speed;
-        drone.yaw = wrapAngle(drone.anchorYaw + Math.sin(drone.phase) * drone.patrolYaw);
-        drone.pitch = drone.anchorPitch + Math.cos(drone.phase * 0.7) * drone.patrolPitch;
-        const proj = projectDrone(drone, w, h);
-        if (proj.visible) { visibleCount += 1; drawDrone(drone, proj); }
-        else drawEdgeIndicator({ ...proj, droneHp: drone.hp }, w, h);
+        statsEl.textContent = `SOLO | W${state.wave} | PTS:${state.score} | VIS:${visible}/${state.targets.length} | ${state.ammo}/${MAX_AMMO}`;
+      } else {
+        if (now - lastLanBroadcast > 80) {
+          lastLanBroadcast = now;
+          LAN_BUS.send({
+            type: "STATE",
+            roomCode: state.roomCode,
+            senderId: state.playerId,
+            name: state.playerName,
+            yaw: cam.yaw,
+            pitch: cam.pitch,
+            hits: state.myHits,
+            hp: state.hp
+          });
+        }
+        const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 8000);
+        for (const p of rivals) {
+          const proj = projectWorldEntity(p.yaw, p.pitch, 5.2, 0, w, h);
+          if (proj.visible) { visible += 1; drawLanPlayer(p, proj); }
+          else drawEdgeArrow(proj.dYaw, w, h);
+        }
+        statsEl.textContent = `LAN:${state.roomCode} | ${state.playerName} ${state.myHits}/${WIN_HITS} | RIV:${rivals.length} | ${state.ammo}/${MAX_AMMO}`;
       }
 
-      drawRadar(w);
       drawWeaponAndCrosshair(w, h);
+      hpFill.style.height = `${(state.hp / state.maxHp) * 100}%`;
+      ammoPips.forEach((pip, idx) => pip.classList.toggle("active", idx < state.ammo));
 
       if (state.debug) {
-        const d0 = state.drones[0];
-        const dYaw0 = (wrapAngle(d0.yaw - cam.yaw) / DEG2RAD).toFixed(1);
-        const camDeg = (cam.yaw / DEG2RAD).toFixed(1);
-        const spriteTag = droneSprite.error ? "ERR" : (droneSprite.loaded ? "OK" : "LOAD");
-        ctx.fillStyle = "rgba(0,0,0,0.82)"; ctx.fillRect(12, h - 62, 520, 48);
+        ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(12, h - 42, 460, 30);
         ctx.fillStyle = "#9effa9"; ctx.font = "12px monospace";
-        ctx.fillText(`cam:${camDeg}° dYaw0:${dYaw0}° perm:${cam.permStatus} mode:${cam.sensorMode} ev:${cam.orientEvents} spr:${spriteTag}`, 20, h - 34);
+        ctx.fillText(`cam:${(cam.yaw / DEG2RAD).toFixed(1)}° perm:${cam.permStatus} mode:${cam.sensorMode} ev:${cam.orientEvents}`, 20, h - 22);
       }
-      statsEl.textContent = `WREISS | PTS: ${state.score} | VISÍVEIS: ${visibleCount}/${state.drones.length} | ${state.ammo}/${state.maxAmmo}`;
       requestAnimationFrame(loop);
     }
 
-    btnStart.addEventListener("click", async () => {
+    async function startGame(mode, isHost = false) {
+      state.mode = mode;
+      state.isHost = isHost;
+      state.playerName = (playerNameInput.value || "Jogador").trim().slice(0, 16);
+      state.roomCode = (lanCodeInput.value || "").trim().toUpperCase();
+
+      if (mode === "LAN") {
+        if (!state.roomCode) state.roomCode = "LAN" + Math.floor(100 + Math.random() * 900);
+        LAN_BUS.connect(state.roomCode);
+      } else {
+        LAN_BUS.disconnect();
+      }
+
+      resetMatchState();
       statusEl.textContent = "Solicitando sensores...";
-      // 1º: pede permissão de sensores diretamente no gesto do clique (crucial no iPhone Chrome)
       await requestSensorsFirst();
-      // 2º: depois abre a câmera
       statusEl.textContent = "Abrindo câmera...";
       await initCamera();
 
-      state.drones = createDrones(2);
       lobby.style.display = "none";
       hud.style.display = "block";
+      btnAim.style.display = "block";
+      btnReload.style.display = "block";
       btnFire.style.display = "block";
       state.running = true;
       state.lastTime = performance.now();
+      if (mode === "SOLO") showWaveBanner(1);
       requestAnimationFrame(loop);
+    }
+
+    document.getElementById("pick-solo").addEventListener("click", () => startGame("SOLO", false));
+    document.getElementById("pick-lan").addEventListener("click", () => {
+      lanSetup.style.display = "flex";
+      playerNameInput.focus();
     });
+    document.getElementById("btn-back-lobby").addEventListener("click", () => { lanSetup.style.display = "none"; });
+    document.getElementById("btn-create-room").addEventListener("click", () => {
+      if (!lanCodeInput.value.trim()) {
+        lanCodeInput.value = "SALA" + Math.floor(100 + Math.random() * 900);
+      }
+      startGame("LAN", true);
+    });
+    document.getElementById("btn-join-room").addEventListener("click", () => {
+      if (!lanCodeInput.value.trim()) {
+        statusEl.textContent = "Digite o código criado pela outra pessoa.";
+        return;
+      }
+      startGame("LAN", false);
+    });
+
+    btnRematch.addEventListener("click", () => {
+      if (state.mode === "LAN") LAN_BUS.send({ type: "REMATCH", roomCode: state.roomCode, senderId: state.playerId });
+      resetMatchState();
+    });
+
+    btnAim.addEventListener("pointerdown", (e) => { e.stopPropagation(); state.aiming = !state.aiming; });
+    btnReload.addEventListener("pointerdown", (e) => { e.stopPropagation(); startReload(); });
+    btnFire.addEventListener("pointerdown", (e) => { e.stopPropagation(); fire(); });
+    btnCalib.addEventListener("click", () => { cam.baseYaw = null; cam.basePitch = null; cam.lastRawYaw = null; cam.targetYaw = 0; cam.targetPitch = 0; });
+    btnDebug.addEventListener("click", () => { state.debug = !state.debug; btnDebug.textContent = `DEBUG: ${state.debug ? "ON" : "OFF"}`; });
+    btnExit.addEventListener("click", () => {
+      state.running = false; matchBanner.style.display = "none";
+      LAN_BUS.disconnect();
+      hud.style.display = "none"; btnAim.style.display = "none"; btnReload.style.display = "none"; btnFire.style.display = "none";
+      lobby.style.display = "flex";
+    });
+
+    canvas.addEventListener("pointerdown", (e) => { state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY; });
+    window.addEventListener("pointermove", (e) => {
+      if (!state.dragging || !state.running) return;
+      cam.targetYaw = wrapAngle(cam.targetYaw + (e.clientX - state.lastX) * 0.005);
+      cam.targetPitch = Math.max(-0.85, Math.min(0.85, cam.targetPitch + (e.clientY - state.lastY) * 0.005));
+      state.lastX = e.clientX; state.lastY = e.clientY;
+    });
+    window.addEventListener("pointerup", () => { state.dragging = false; });
   </script>
 </body>
 </html>
