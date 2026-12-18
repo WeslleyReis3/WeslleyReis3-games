@@ -89,7 +89,6 @@
     .btn-join { background: #2e7d32; border-color: #81c784; }
     #status { font-size: 12px; color: #b7d6f6; min-height: 18px; text-align: center; max-width: 420px; }
   </style>
-  <!-- PeerJS conecta aparelhos diferentes (ex: celular + notebook) pela mesma sala sem servidor próprio -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -128,7 +127,7 @@
     <h1>CHOOSE MODE</h1>
     <div class="modes">
       <div class="mode-card solo" id="pick-solo">
-        <div class="mode-art"><img src="./drone1.png?v=12" alt="Solo Drone" /></div>
+        <div class="mode-art"><img src="./drone1.png?v=13" alt="Solo Drone" /></div>
         <div class="mode-title">SOLO</div>
       </div>
       <div class="mode-card lan" id="pick-lan">
@@ -223,7 +222,7 @@
     }
     droneSprite.img.onload = () => { droneSprite.loaded = true; droneSprite.cleaned = cleanWhiteBg(droneSprite.img); };
     droneSprite.img.onerror = () => { droneSprite.error = true; };
-    droneSprite.img.src = "./drone1.png?v=12";
+    droneSprite.img.src = "./drone1.png?v=13";
 
     const cam = {
       yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0,
@@ -260,54 +259,78 @@
       lastX: 0,
       lastY: 0,
       targets: [],
-      lanPlayers: {}, // { [id]: { id, name, yaw, pitch, hits, hp, lastSeen, virtualYaw, virtualPitch } }
-      lockedRival: null
+      lanPlayers: {}
     };
 
-    // Rede P2P (PeerJS entre aparelhos diferentes) + BroadcastChannel (mesmo navegador)
     const LAN_BUS = {
       peer: null,
       conns: new Map(),
       bc: null,
+      retryTimer: null,
       netStatus: "OFF",
-      roomPeerId(code) { return "CSHOME-ROOM-" + code.replace(/[^A-Z0-9]/g, ""); },
+      lastErr: "",
+      hostPeerId: "",
       connect(code, isHost) {
         this.disconnect();
+        const clean = code.replace(/[^A-Z0-9]/g, "") || "SALA";
+        this.hostPeerId = `cshar-v1-host-${clean}`;
+
         if ("BroadcastChannel" in window) {
-          this.bc = new BroadcastChannel("CS_HOME_LAN_" + code);
+          this.bc = new BroadcastChannel("CS_HOME_LAN_" + clean);
           this.bc.onmessage = (ev) => handleLanMessage(ev.data);
         }
         if (typeof Peer === "undefined") { this.netStatus = "BC_ONLY"; return; }
 
-        const hostId = this.roomPeerId(code);
-        const myPeerId = isHost ? hostId : undefined;
-        this.peer = new Peer(myPeerId, { debug: 0 });
-        this.netStatus = "INIT";
+        const myId = isHost ? this.hostPeerId : `cshar-v1-p-${clean}-${Math.random().toString(36).slice(2, 7)}`;
+        this.peer = new Peer(myId, { debug: 0 });
+        this.netStatus = isHost ? "HOST_INIT" : "JOIN_INIT";
 
         this.peer.on("open", () => {
-          this.netStatus = isHost ? "HOST_READY" : "CLIENT_READY";
-          if (!isHost) this.connectToPeer(hostId);
+          this.netStatus = isHost ? "HOST_READY" : "JOIN_READY";
+          this.lastErr = "";
+          this.startRetryLoop(isHost);
         });
         this.peer.on("connection", (conn) => this.setupConn(conn));
-        this.peer.on("error", () => {
-          if (!isHost && this.netStatus === "INIT") {
-            // Se o código já existia ou caiu, tenta conectar ao host
-            this.connectToPeer(hostId);
+        this.peer.on("error", (err) => {
+          this.lastErr = err?.type || "ERR";
+          // Se o código de host já estiver em uso por outro aparelho, vira cliente automaticamente
+          if (isHost && err?.type === "unavailable-id") {
+            state.isHost = false;
+            this.connect(clean, false);
           } else {
-            this.netStatus = "BC_ONLY";
+            this.netStatus = "ERR:" + this.lastErr;
           }
         });
       },
+      startRetryLoop(isHost) {
+        clearInterval(this.retryTimer);
+        this.retryTimer = setInterval(() => {
+          if (!this.peer || this.peer.destroyed) return;
+          if (!isHost && this.conns.size === 0) {
+            this.connectToPeer(this.hostPeerId);
+          }
+          this.send({
+            type: "HELLO",
+            roomCode: state.roomCode,
+            senderId: state.playerId,
+            name: state.playerName,
+            peerId: this.peer.id
+          });
+        }, 2200);
+      },
       connectToPeer(targetPeerId) {
-        if (!this.peer || this.conns.has(targetPeerId)) return;
-        const conn = this.peer.connect(targetPeerId, { reliable: true });
-        this.setupConn(conn);
+        if (!this.peer || this.peer.destroyed || !targetPeerId || targetPeerId === this.peer.id) return;
+        if (this.conns.has(targetPeerId)) return;
+        try {
+          const conn = this.peer.connect(targetPeerId, { reliable: true });
+          this.setupConn(conn);
+        } catch (_) {}
       },
       setupConn(conn) {
+        this.conns.set(conn.peer, conn);
         conn.on("open", () => {
-          this.conns.set(conn.peer, conn);
           this.netStatus = "LINKED:" + this.conns.size;
-          this.send({
+          conn.send({
             type: "HELLO",
             roomCode: state.roomCode,
             senderId: state.playerId,
@@ -320,6 +343,9 @@
           this.conns.delete(conn.peer);
           this.netStatus = this.conns.size ? "LINKED:" + this.conns.size : "WAIT_PEER";
         });
+        conn.on("error", () => {
+          this.conns.delete(conn.peer);
+        });
       },
       send(payload) {
         if (this.bc) this.bc.postMessage(payload);
@@ -328,6 +354,7 @@
         });
       },
       disconnect() {
+        clearInterval(this.retryTimer);
         this.conns.forEach((c) => c.close());
         this.conns.clear();
         if (this.peer) { this.peer.destroy(); this.peer = null; }
@@ -338,11 +365,9 @@
 
     function handleLanMessage(msg) {
       if (!msg || msg.senderId === state.playerId || msg.roomCode !== state.roomCode) return;
-
       if (msg.type === "HELLO" && msg.peerId && LAN_BUS.peer && msg.peerId !== LAN_BUS.peer.id) {
         LAN_BUS.connectToPeer(msg.peerId);
       }
-
       if (msg.type === "STATE" || msg.type === "HELLO") {
         const prev = state.lanPlayers[msg.senderId];
         state.lanPlayers[msg.senderId] = {
@@ -350,7 +375,6 @@
           name: msg.name || "Jogador",
           yaw: msg.yaw ?? prev?.yaw ?? 0,
           pitch: msg.pitch ?? prev?.pitch ?? 0,
-          // Posição relativa na arena para quem olha para o rival
           virtualYaw: prev?.virtualYaw ?? 0,
           virtualPitch: prev?.virtualPitch ?? 0,
           hits: msg.hits ?? prev?.hits ?? 0,
@@ -493,7 +517,7 @@
     }
 
     function getLockedRival(now) {
-      const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 12000);
+      const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 15000);
       return rivals[0] || null;
     }
 
@@ -512,8 +536,7 @@
 
         const hit = rivals.find((item) => Math.hypot(item.proj.x - cx, item.proj.y - cy) <= 92 * item.proj.scale);
         if (hit) {
-          state.myHits += 1;
-          state.hitMarker = 1;
+          state.myHits += 1; state.hitMarker = 1;
           LAN_BUS.send({ type: "HIT_YOU", roomCode: state.roomCode, senderId: state.playerId, targetId: hit.p.id });
           if (state.myHits >= WIN_HITS) {
             LAN_BUS.send({ type: "WIN", roomCode: state.roomCode, senderId: state.playerId, winnerName: state.playerName });
@@ -651,14 +674,14 @@
         }
         statsEl.textContent = `SOLO | W${state.wave} | PTS:${state.score} | VIS:${visible}/${state.targets.length} | ${state.ammo}/${MAX_AMMO}`;
       } else {
-        if (now - lastLanBroadcast > 85) {
+        if (now - lastLanBroadcast > 120) {
           lastLanBroadcast = now;
           LAN_BUS.send({
             type: "STATE", roomCode: state.roomCode, senderId: state.playerId,
             name: state.playerName, yaw: cam.yaw, pitch: cam.pitch, hits: state.myHits, hp: state.hp
           });
         }
-        const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 15000);
+        const rivals = Object.values(state.lanPlayers).filter((p) => now - p.lastSeen < 20000);
         for (const p of rivals) {
           const proj = projectWorldEntity(p.virtualYaw, p.virtualPitch, 5.2, 0, w, h);
           const isAimed = proj.visible && Math.hypot(proj.x - cx, proj.y - cy) <= 92 * proj.scale;
@@ -674,7 +697,7 @@
           targetLockEl.textContent = `SALA ${state.roomCode}: ${rivals.map((r) => r.name).join(", ")}`;
         } else {
           targetLockEl.style.display = "block";
-          targetLockEl.textContent = `AGUARDANDO JOGADOR NA SALA ${state.roomCode}...`;
+          targetLockEl.textContent = `AGUARDANDO JOGADOR NA SALA ${state.roomCode} (${LAN_BUS.netStatus})`;
         }
         statsEl.textContent = `LAN:${state.roomCode} | ${state.playerName} ${state.myHits}/${WIN_HITS} | RIV:${rivals.length} | ${LAN_BUS.netStatus}`;
       }
@@ -684,9 +707,9 @@
       ammoPips.forEach((pip, idx) => pip.classList.toggle("active", idx < state.ammo));
 
       if (state.debug) {
-        ctx.fillStyle = "rgba(0,0,0,0.8)"; ctx.fillRect(12, h - 42, 520, 30);
+        ctx.fillStyle = "rgba(0,0,0,0.82)"; ctx.fillRect(12, h - 42, 640, 30);
         ctx.fillStyle = "#9effa9"; ctx.font = "12px monospace";
-        ctx.fillText(`cam:${(cam.yaw / DEG2RAD).toFixed(1)}° net:${LAN_BUS.netStatus} mode:${cam.sensorMode} ev:${cam.orientEvents}`, 20, h - 22);
+        ctx.fillText(`cam:${(cam.yaw / DEG2RAD).toFixed(1)}° net:${LAN_BUS.netStatus} err:${LAN_BUS.lastErr || "-"} ev:${cam.orientEvents}`, 20, h - 22);
       }
       requestAnimationFrame(loop);
     }
@@ -731,7 +754,6 @@
       startGame("LAN", false);
     });
 
-    // Coloca o jogador conectado na direção atual da sua mira para duelo direto
     btnAlign.addEventListener("click", () => {
       const rival = getLockedRival(performance.now());
       if (!rival) return;
